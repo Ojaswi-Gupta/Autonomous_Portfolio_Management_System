@@ -91,12 +91,14 @@ def _extract_portfolio_metrics(weights: Mapping[str, float]) -> dict[str, float]
 def has_active_mandate_breach(
     mandate: ClientMandate,
     current_weights: Mapping[str, float],
+    *,
+    uninvested_cash_weight: float = 0.0,
 ) -> bool:
     """Return True if current holdings currently violate any mandate ceiling."""
     if not current_weights:
         return False
     m = _extract_portfolio_metrics(current_weights)
-    if abs(m["sum_weights"] - 1.0) > 1e-3:
+    if abs((m["sum_weights"] + float(uninvested_cash_weight)) - 1.0) > 1e-3:
         return False
     if m["equity_weight"] > mandate.max_equity + 1e-5:
         return True
@@ -108,7 +110,7 @@ def has_active_mandate_breach(
         return True
     if mandate.esg_only and m["non_esg_weight"] > 1e-6:
         return True
-    if m["cash_weight"] < mandate.min_cash - 1e-5:
+    if (m["cash_weight"] + float(uninvested_cash_weight)) < mandate.min_cash - 1e-5:
         return True
     return any(float(current_weights.get(t, 0.0)) > 1e-6 for t in mandate.restricted_tickers)
 

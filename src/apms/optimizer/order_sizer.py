@@ -87,7 +87,9 @@ def size_orders_decimal(
         if delta_val < ZERO:
             is_full_exit = target_w <= Decimal("0.00000001") and cur_qty[code] > ZERO
             abs_delta = -delta_val
-            if abs_delta < min_notional and not is_full_exit:
+            # Never suppress small SELLs that trim positions above target cap
+            needs_trim = (current_val / nav) > target_w + Decimal("0.0001")
+            if abs_delta < min_notional and not is_full_exit and not needs_trim:
                 continue
             qty = (
                 cur_qty[code]

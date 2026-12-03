@@ -36,11 +36,16 @@ class OptimizationResult:
     objective_value: float
 
 
-def compute_asset_bounds(mandate: ClientMandate) -> tuple[np.ndarray, np.ndarray]:
+def compute_asset_bounds(
+    mandate: ClientMandate,
+    *,
+    safety_margin: float = 0.0025,
+) -> tuple[np.ndarray, np.ndarray]:
     """Compute per-asset (lower, upper) bounds enforcing mandate exclusions and floors."""
     restricted = set(mandate.restricted_tickers)
     lo = np.zeros(_N_ASSETS, dtype=np.float64)
-    hi = np.full(_N_ASSETS, mandate.max_single, dtype=np.float64)
+    eff_max = max(0.05, mandate.max_single - safety_margin)
+    hi = np.full(_N_ASSETS, eff_max, dtype=np.float64)
 
     for idx, spec in enumerate(ASSET_UNIVERSE):
         if spec.code in restricted:
@@ -56,8 +61,8 @@ def compute_asset_bounds(mandate: ClientMandate) -> tuple[np.ndarray, np.ndarray
             hi[idx] = 0.0
             continue
         if idx == _CASH_IDX:
-            lo[idx] = min(mandate.min_cash, mandate.max_single)
-            hi[idx] = max(lo[idx], mandate.max_single)
+            lo[idx] = min(mandate.min_cash + min(0.002, safety_margin), eff_max)
+            hi[idx] = max(lo[idx], eff_max)
 
     return lo, hi
 
@@ -158,6 +163,9 @@ def optimize_portfolio(
         grad = lam * cov_w - mu_arr
         return val, grad
 
+    eff_max_eq = max(0.0, mandate.max_equity - 0.0025)
+    eff_max_dur = max(0.25, mandate.max_fi_duration - 0.02)
+
     constraints = (
         {
             "type": "eq",
@@ -166,12 +174,12 @@ def optimize_portfolio(
         },
         {
             "type": "ineq",
-            "fun": lambda w: mandate.max_equity - float(EQUITY_MASK @ w),
+            "fun": lambda w: eff_max_eq - float(EQUITY_MASK @ w),
             "jac": lambda w: _NEG_EQUITY_MASK,
         },
         {
             "type": "ineq",
-            "fun": lambda w: mandate.max_fi_duration - float(DURATIONS @ w),
+            "fun": lambda w: eff_max_dur - float(DURATIONS @ w),
             "jac": lambda w: _NEG_DURATIONS,
         },
     )
