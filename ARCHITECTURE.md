@@ -64,3 +64,12 @@ APMS describes `audit_events` as **append-only and tamper-evident** (not "tamper
 - `LANGGRAPH_STRICT_MSGPACK=true` is enforced at startup (`apms.config.Settings` and `apms.db.session.init_checkpointer`).
 - `psycopg_pool.AsyncConnectionPool` configures `autocommit=True`, `row_factory=dict_row`, and `prepare_threshold=None` so `AsyncPostgresSaver(pool)` operates reliably behind Neon's transaction-mode PgBouncer without prepared-statement collisions.
 - Alembic migrations read `DIRECT_DATABASE_URL` (non-pooled direct endpoint) while runtime queries and checkpointer pools use `DATABASE_URL`.
+
+---
+
+## 6. 12-Asset Market Engine, Shrinkage Estimator & Stress Scenarios
+
+- **12-Asset Universe (`src/apms/market/universe.py`):** Spans Sovereign G-Sec (`GSEC`), Investment-Grade Credit (`AAA_BOND`, `AA_BOND`), High-Yield (`HY_CREDIT`), Equities (`LARGE_CAP`, `MID_CAP`, `INTL_EQ`, `ESG_EQ`), Alternatives (`GOLD`, `REIT_INVIT`), Cash (`TBILL_CASH`), and Green Bonds (`GREEN_BOND`), with explicit duration, ESG eligibility, and per-asset slippage/brokerage bps.
+- **Deterministic & Out-of-Sample Feeds:** `generate_synthetic_market` drives a fixed-seed regime-switching Cholesky-correlated GBM (`504` days x `12` assets = `6,048` bars). `load_prices_from_csv` ingests unseen evaluation CSVs, and `fetch_market_prices_with_fallback` caches `yfinance` bars locally while falling back silently to synthetic generation on `YFRateLimitError` (HTTP 429) or offline environments.
+- **Adversarial Guards & 6 Stress Scenarios (`src/apms/market/scenarios.py`):** `sanitize_market_prices` repairs `NaN`/`inf`/non-positive or missing observations and marks repaired rows `is_stale=True`. Six shock injectors (`LIQUIDITY_CRASH`, `RATE_HIKE_DURATION_SELLOFF`, `CREDIT_SPREAD_BLOWOUT`, `STAGFLATION_SPIKE`, `EQUITY_CONCENTRATION_MELT_UP`, `FLASH_CRASH`) test drawdown and concentration controls.
+- **Ledoit-Wolf Shrinkage (`src/apms/market/analytics.py`):** Analytical diagonal shrinkage guarantees symmetric positive-definite (SPD) covariance matrices even when rolling sample windows are shorter than the 12-asset dimension.

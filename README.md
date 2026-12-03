@@ -24,10 +24,14 @@ LangGraph 1.2 Control Plane (AsyncPostgresSaver + TimeoutPolicy + HITL Interrupt
 > Note: Full database migrations, simulation runner, FastAPI API, and dashboard endpoints are added incrementally across upcoming implementation increments.
 
 ```bash
-# 1. Start PostgreSQL 18 container
+# 1. Start PostgreSQL 18 container & apply migrations
 docker compose up -d --wait db
+uv run alembic upgrade head
 
-# 2. Verify dependency lock, lint, and Markdown rules
+# 2. Seed deterministic 12-asset x 504-day market data (6,048 rows)
+uv run python -m apms.market.seed --mode synthetic --seed 42 --days 504
+
+# 3. Verify dependency lock, lint, and Markdown rules
 make check
 ```
 

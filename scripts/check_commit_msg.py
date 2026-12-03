@@ -8,8 +8,12 @@ import subprocess
 import sys
 
 FORBIDDEN_WORDS = {"phase", "stage", "step"}
-CONVENTIONAL_PREFIX_RE = re.compile(
-    r"^(feat|fix|chore|docs|test|refactor|build|ci|perf|style|revert)(\([^)]+\))?:?$",
+BARE_CONVENTIONAL_PREFIX_RE = re.compile(
+    r"^(feat|fix|chore|docs|test|refactor|revert)$",
+    re.IGNORECASE,
+)
+COLON_CONVENTIONAL_PREFIX_RE = re.compile(
+    r"^(feat|fix|chore|docs|test|refactor|build|ci|perf|style|revert)(\([^)]+\))?:",
     re.IGNORECASE,
 )
 
@@ -34,7 +38,11 @@ def validate_commit_message(message: str) -> list[str]:
         errors.append(f"Forbidden workflow words {forbidden_found} found in: {subject!r}")
 
     first_word = words[0]
-    if CONVENTIONAL_PREFIX_RE.match(first_word) or ":" in first_word:
+    if (
+        BARE_CONVENTIONAL_PREFIX_RE.match(first_word)
+        or COLON_CONVENTIONAL_PREFIX_RE.match(first_word)
+        or ":" in first_word
+    ):
         errors.append(f"Conventional commit prefix forbidden: {first_word!r} in {subject!r}")
 
     return errors

@@ -18,3 +18,9 @@ This document records AI tools used during engineering of the **Autonomous Portf
 - **Failure Observed:** `uv run alembic upgrade head` failed while importing `apms.db.session` with `ImportError: The SQLAlchemy asyncio module requires that the Python 'greenlet' library is installed.`
 - **Root Cause:** SQLAlchemy's async extension delegates awaitables across greenlet boundaries and omits `greenlet` unless the `[asyncio]` extra is declared.
 - **Technical Fix:** Updated `pyproject.toml` to `"sqlalchemy[asyncio]>=2.1.9,<2.2.0"` and regenerated `uv.lock` so `greenlet` is deterministically pinned in both local and Docker environments.
+
+### Incident 3 — Over-Broad Conventional Commit Regex Rejected Valid Verb `"Build"` (`scripts/check_commit_msg.py`)
+- **Buggy Assumption:** Used `^(feat|...|build|...)(\([^)]+\))?:?$` with `re.IGNORECASE` on the first word, making the colon optional on `build`.
+- **Failure Observed:** `uv run python scripts/check_commit_msg.py "Build market simulator stress scenarios generator"` exited `1` with `[FAIL] Conventional commit prefix forbidden: 'Build'`.
+- **Root Cause:** Treating `"build"` without a colon as a conventional prefix conflicted with normal capitalized imperative English verb `"Build"`.
+- **Technical Fix:** Separated `BARE_CONVENTIONAL_PREFIX_RE` (`feat|fix|chore|docs|test|refactor|revert`) from `COLON_CONVENTIONAL_PREFIX_RE` (requiring `:` for `build|ci|perf|style` and scoped prefixes), verified against all 10 stage commit messages.
