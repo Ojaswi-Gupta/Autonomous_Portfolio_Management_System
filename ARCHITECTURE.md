@@ -73,3 +73,33 @@ APMS describes `audit_events` as **append-only and tamper-evident** (not "tamper
 - **Deterministic & Out-of-Sample Feeds:** `generate_synthetic_market` drives a fixed-seed regime-switching Cholesky-correlated GBM (`504` days x `12` assets = `6,048` bars). `load_prices_from_csv` ingests unseen evaluation CSVs, and `fetch_market_prices_with_fallback` caches `yfinance` bars locally while falling back silently to synthetic generation on `YFRateLimitError` (HTTP 429) or offline environments.
 - **Adversarial Guards & 6 Stress Scenarios (`src/apms/market/scenarios.py`):** `sanitize_market_prices` repairs `NaN`/`inf`/non-positive or missing observations and marks repaired rows `is_stale=True`. Six shock injectors (`LIQUIDITY_CRASH`, `RATE_HIKE_DURATION_SELLOFF`, `CREDIT_SPREAD_BLOWOUT`, `STAGFLATION_SPIKE`, `EQUITY_CONCENTRATION_MELT_UP`, `FLASH_CRASH`) test drawdown and concentration controls.
 - **Ledoit-Wolf Shrinkage (`src/apms/market/analytics.py`):** Analytical diagonal shrinkage guarantees symmetric positive-definite (SPD) covariance matrices even when rolling sample windows are shorter than the 12-asset dimension.
+
+---
+
+## 7. Analytical-Jacobian SLSQP & LangGraph 1.2 Orchestration
+
+### Analytical-Jacobian Mean-Variance Formulation
+`src/apms/optimizer/slsqp.py` minimizes:
+`0.5 * risk_aversion * (w^T @ cov @ w) - (mu^T @ w)`
+subject to `sum(w) = 1.0`, `eq_mask @ w <= max_equity`, `durations @ w <= max_fi_duration`, and per-asset bounds `[lo_i, hi_i]`, supplying precomputed analytical Jacobians for both the objective (`jac=True`) and every linear constraint with warm starts (`ftol=1e-7`, `maxiter=60`) and deterministic Cash+FI fallback.
+
+### LangGraph 1.2 Async State Machine
+
+```mermaid
+flowchart TD
+    START([START]) --> macro_regime["macro_regime (Deterministic / Groq-Gemini Hybrid)"]
+    macro_regime --> drift_monitor["drift_monitor (SEBI, Stale Price & Drawdown Check)"]
+    drift_monitor -->|SEBI Invalid| safe_fallback["safe_fallback (Defensive Hold)"]
+    drift_monitor -->|Valid| optimizer["optimizer (SLSQP + Decimal Order Sizer)"]
+    optimizer --> compliance_gate["compliance_gate (SEBI IA + FINRA Rule 2111)"]
+    compliance_gate -->|PASS| execution["execution (Idempotent Double-Entry Settlement)"]
+    compliance_gate -->|ESCALATE_HITL| hitl_approval["hitl_approval (LangGraph interrupt)"]
+    compliance_gate -->|REJECT, retries < 2| remediation["remediation (Safe De-Risk Vector)"]
+    compliance_gate -->|REJECT, capped| safe_fallback
+    remediation --> compliance_gate
+    hitl_approval -->|Approved| execution
+    hitl_approval -->|Rejected| safe_fallback
+    execution --> audit_summary["audit_summary (SHA-256 Chain Telemetry)"]
+    safe_fallback --> audit_summary
+    audit_summary --> END([END])
+```
