@@ -1,0 +1,28 @@
+# Python & tooling
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local secrets & IDE helpers
+.env
+.env.*
+!.env.example
+.agents/
+GEMINI.md
+.DS_Store
+
+# Cached market data & local DB data
+data/*.parquet
+*.db
+*.sqlite3

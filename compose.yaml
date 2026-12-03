@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-apms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apms}
+      POSTGRES_DB: ${POSTGRES_DB:-apms}
+    ports:
+      - "5432:5432"
+    volumes:
+      # PG18 stores cluster data under /var/lib/postgresql/18/docker
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  app:
+    build:
+      context: .
+      target: runtime
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-apms}:${POSTGRES_PASSWORD:-apms}@db:5432/${POSTGRES_DB:-apms}
+      DIRECT_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-apms}:${POSTGRES_PASSWORD:-apms}@db:5432/${POSTGRES_DB:-apms}
+      LANGGRAPH_STRICT_MSGPACK: "true"
+      LLM_MODE: ${LLM_MODE:-deterministic}
+      PORT: ${PORT:-8000}
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:
