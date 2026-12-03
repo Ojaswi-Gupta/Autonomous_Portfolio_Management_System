@@ -15,8 +15,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --locked --no-dev --no-editable --no-install-project
 
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md alembic.ini ./
 COPY src ./src
+COPY migrations ./migrations
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
@@ -30,6 +31,8 @@ WORKDIR /app
 
 COPY --from=builder --chown=apms:apms /app/.venv /app/.venv
 COPY --from=builder --chown=apms:apms /app/src /app/src
+COPY --from=builder --chown=apms:apms /app/alembic.ini /app/alembic.ini
+COPY --from=builder --chown=apms:apms /app/migrations /app/migrations
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
