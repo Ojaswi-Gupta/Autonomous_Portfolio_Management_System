@@ -39,12 +39,16 @@ docker compose up --build --abort-on-container-exit
 ```
 Builds the pinned non-root runtime image (`ghcr.io/astral-sh/uv:0.13.12` + `python:3.12.13-slim-trixie`), starts `postgres:18-alpine` (mounted at `/var/lib/postgresql`), executes migrations + full 50-account x 504-day simulation + audit chain verification inside the `eval` container, prints summary metrics, and exits cleanly (`0`).
 
-### Testing, Linting & Benchmarks
+### Testing, Linting, Real Datasets & Verification
 ```bash
-make test    # Pytest + Hypothesis + Testcontainers (postgres:18-alpine)
-make lint    # Ruff lint across src/, tests/, migrations/, scripts/, benchmarks/
-make bench   # Reproducible 1x (50 accts) & 10x (500 accts) benchmarks -> benchmarks/results.json
+make test       # Pytest + Hypothesis + Testcontainers (postgres:18-alpine)
+make lint       # Ruff lint across src/, tests/, migrations/, scripts/, benchmarks/
+make fetch-data # Fetch & cache real ETF proxy closes via yfinance -> data/*.csv.gz
+make run-real   # Run 50-account x 504-day simulation on real cached ETF proxies (--no-shocks)
+make verify     # Full local gate: lockfile, ruff, pytest >=85%, make run, commit & MD checks
+make bench      # Reproducible 1x (50 accts) & 10x (500 accts) benchmarks -> benchmarks/results.json
 ```
+Or ingest any custom wide/long price file: `uv run python -m apms.simulation.runner --market-source csv --csv-path data/my_prices.csv --no-shocks`
 
 ---
 

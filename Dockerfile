@@ -33,6 +33,7 @@ COPY --from=builder --chown=apms:apms /app/.venv /app/.venv
 COPY --from=builder --chown=apms:apms /app/src /app/src
 COPY --from=builder --chown=apms:apms /app/alembic.ini /app/alembic.ini
 COPY --from=builder --chown=apms:apms /app/migrations /app/migrations
+COPY --chown=apms:apms data ./data
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
