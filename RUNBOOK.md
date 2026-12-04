@@ -1,32 +1,42 @@
-# APMS Operations, Crash Recovery & Forensic Audit Runbook
+# APMS Operations, Crash Recovery & Cloud Deployment Runbook
 
 ## 1. One-Command Local Evaluation (`<= 3 Minutes`)
 
 ```bash
 make run
 ```
+or fully containerized:
+```bash
+docker compose up --build --abort-on-container-exit
+```
 
-This single command:
-1. Starts `postgres:18-alpine` (`pgdata:/var/lib/postgresql`) and waits for TCP `pg_isready -h 127.0.0.1`.
-2. Runs `uv run alembic upgrade head` (financial schema + deferred balance & append-only triggers).
-3. Runs `uv run python -m apms.simulation.runner --accounts 50 --days 504 --mode deterministic` (50 heterogeneous accounts, 504 trading days, 30 active LangGraph cycles including 6 stress shocks and mid-horizon profile downgrades).
-4. Verifies `compliance_breaches = 0`, `unbalanced_tx = 0`, and `50/50` intact SHA-256 audit chains via `uv run python -m apms.audit.verifier --verify-all-accounts`.
+Both commands:
+1. Start `postgres:18-alpine` (`pgdata:/var/lib/postgresql`) and wait for TCP `pg_isready -h 127.0.0.1`.
+2. Run `alembic upgrade head` (12 core `NUMERIC(20, 8)` tables, deferred balance trigger, 3-layer append-only `audit_events` guards).
+3. Run `python -m apms.simulation.runner --accounts 50 --days 504 --mode deterministic` (`30` active LangGraph cycles including `6` stress shocks and mid-horizon profile downgrades).
+4. Verify `compliance_breaches = 0`, `unbalanced_tx = 0`, and `50/50` intact SHA-256 audit chains via `python -m apms.audit.verifier --verify-all-accounts`.
 
 ---
 
 ## 2. Crash Recovery, Idempotency & `SIGTERM` Draining
 
-- **Cooperative Shutdown (`RunControl`):** `SIGINT` and `SIGTERM` trigger `run_control.request_drain()`, allowing active worker tasks to commit their current atomic PostgreSQL transaction (`orders`, `ledger_postings`, `audit_events`) cleanly before exiting.
+- **PID 1 Signal Handling:** `Dockerfile` uses `exec uvicorn ...` so `SIGTERM` reaches FastAPI `lifespan` and `RunControl.request_drain()` directly without being swallowed by `/bin/sh`.
+- **Cooperative Drain:** `SIGINT` and `SIGTERM` trigger `run_control.request_drain()`, allowing in-flight worker tasks to commit their current atomic PostgreSQL transaction before exiting cleanly.
 - **Idempotent Replay Safety:** Every order carries a deterministic state-derived key (`order:{run_id}:{external_code}:{cycle_idx}:{asset_code}`). Both `orders` (`uq_orders_idempotency_key`) and `ledger_transactions` (`uq_ledger_tx_source_idempotency`) deduplicate replays on restart with zero double-fills.
-- **LangGraph HITL Checkpointing:** Paused `hitl_approval` workflows persist state inside PostgreSQL 18 (`AsyncPostgresSaver` with `LANGGRAPH_STRICT_MSGPACK=true`) keyed by `sim:{run_id}:acct:{external_code}:cycle:{cycle_idx}`. Operators can resume pending threads after service restarts via `Command(resume=...)`.
+- **LangGraph HITL Checkpointing:** Paused `hitl_approval` workflows persist state inside PostgreSQL 18 (`AsyncPostgresSaver` with `LANGGRAPH_STRICT_MSGPACK=true`) keyed by `sim:{run_id}:acct:{external_code}:cycle:{cycle_idx}`. Operators can resume pending threads after service restarts via `POST /api/v1/approvals/{thread_id}/resume`.
 
 ---
 
-## 3. Production Cloud Operations (Render Free + Neon Free PG18)
+## 3. Production Cloud Deployment (`Render Free` + `Neon Free PG18`)
 
-- **Migrations (`DIRECT_DATABASE_URL`):** Run `uv run alembic upgrade head` against Neon's direct (non-pooled) endpoint before deploying new schema changes.
-- **Runtime (`DATABASE_URL`):** Point the FastAPI service at Neon's pooled PgBouncer URL. `apms.db.session` sets `prepare_threshold=None`, `autocommit=True`, and `row_factory=dict_row` automatically.
-- **Memory Guard:** Keep `MAX_CONCURRENCY <= 8` on Render Free (`512 MB` RAM limit) and `LLM_MODE=deterministic` (or `hybrid` with Groq `8,000 TPM` budget respected via 12-call cap).
+1. **Provision Neon Free Serverless PostgreSQL 18:**
+   - Copy the **direct** connection string (`postgresql+psycopg://...` without `-pooler`) -> set as `DIRECT_DATABASE_URL`.
+   - Copy the **pooled PgBouncer** connection string (`-pooler` hostname) -> set as `DATABASE_URL`.
+   - `apms.db.session` automatically configures `autocommit=True`, `row_factory=dict_row`, and `prepare_threshold=None` for PgBouncer transaction pooling compatibility.
+2. **Deploy Render Blueprint (`render.yaml`):**
+   - Connect the GitHub repository in Render Blueprints; Render reads `render.yaml` (`plan: free`, `dockerfilePath: ./Dockerfile`, `healthCheckPath: /health`, `preDeployCommand: alembic upgrade head`).
+   - Supply `DATABASE_URL`, `DIRECT_DATABASE_URL`, and optional `GROQ_API_KEY` / `GOOGLE_API_KEY` (leave `LLM_MODE=deterministic` for zero-key offline operation).
+   - Verify live deployment via `curl /health` and `curl /ready`, confirming memory stays inside `512 MB` (`248.46 MB` measured RSS at `MAX_CONCURRENCY=4`).
 
 ---
 

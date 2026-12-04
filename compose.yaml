@@ -18,7 +18,25 @@ services:
       retries: 10
       start_period: 5s
 
+  eval:
+    build:
+      context: .
+      target: runtime
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-apms}:${POSTGRES_PASSWORD:-apms}@db:5432/${POSTGRES_DB:-apms}
+      DIRECT_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-apms}:${POSTGRES_PASSWORD:-apms}@db:5432/${POSTGRES_DB:-apms}
+      LANGGRAPH_STRICT_MSGPACK: "true"
+      LLM_MODE: ${LLM_MODE:-deterministic}
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && python -m apms.simulation.runner --accounts 50 --days 504 --mode deterministic && python -m apms.audit.verifier --verify-all-accounts
+
   app:
+    profiles: ["web"]
     build:
       context: .
       target: runtime

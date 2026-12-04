@@ -1,0 +1,65 @@
+name: APMS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: apms
+          POSTGRES_PASSWORD: apms
+          POSTGRES_DB: apms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U apms -d apms"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://apms:apms@127.0.0.1:5432/apms
+      DIRECT_DATABASE_URL: postgresql+psycopg://apms:apms@127.0.0.1:5432/apms
+      APMS_TEST_DATABASE_URL: postgresql+psycopg://apms:apms@127.0.0.1:5432/apms
+      LANGGRAPH_STRICT_MSGPACK: "true"
+      LLM_MODE: deterministic
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install locked dependencies
+        run: uv sync --locked --dev
+
+      - name: Lint with Ruff
+        run: uv run ruff check .
+
+      - name: Run Alembic migrations
+        run: uv run alembic upgrade head
+
+      - name: Run Pytest suite with >=85% coverage
+        run: uv run pytest -v --cov=src/apms --cov-report=term-missing --cov-fail-under=85
+
+      - name: Verify production Docker build
+        run: docker build --target runtime -t apms:ci .
+
+      - name: Validate commit governance & Markdown rules
+        run: |
+          uv run python scripts/check_commit_msg.py --audit-git-log
+          uv run python scripts/check_md_rules.py --mode strict-except-submission

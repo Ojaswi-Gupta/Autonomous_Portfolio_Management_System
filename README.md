@@ -2,71 +2,116 @@
 
 **Yubi Engineering Campus Challenge — Problem Statement 5**
 
-APMS is a multi-agent portfolio management system engineered to manage **50 distinct client accounts** continuously across **504 trading days (2 years)** with **zero compliance breaches**, **exact double-entry Decimal settlement**, and **per-account SHA-256 hash-chained audit logs** backed by PostgreSQL 18.
+APMS is an autonomous multi-agent portfolio management system engineered to manage **50 heterogeneous client accounts** continuously across **504 trading days (2 years)** with **0 compliance breaches**, **0 unbalanced double-entry Decimal transactions**, and **100% intact per-account SHA-256 hash-chained audit logs** backed by **PostgreSQL 18**.
 
-## Core Architecture
+---
+
+## Core Architecture (Control-Plane / Deterministic-Execution Split)
 
 ```text
-Market Data (12-Asset Universe + 6 Shocks)
+Market Data (12-Asset Universe + 6 Stress Shocks + CSV / Cached yfinance Fallback)
    │
    ▼
-LangGraph 1.2 Control Plane (AsyncPostgresSaver + TimeoutPolicy + HITL Interrupts)
-   ├── macro_regime_node (Deterministic offline default | Optional Groq/Gemini hybrid)
-   ├── drift_monitor_node (Mandate drift, profile expiry, drawdown, stale price guards)
-   ├── optimizer_node (Analytical-Jacobian SciPy SLSQP + Decimal ROUND_HALF_EVEN sizer)
-   ├── compliance_gate_node (SEBI IA + FINRA Rule 2111 / Reg BI deterministic gate)
-   ├── execution_node (Sorted FOR UPDATE locks + double-entry ledger + idempotency key)
-   └── audit_summary_node (Per-account advisory lock + SHA-256 canonical JSON chain)
+LangGraph 1.2 Control Plane (AsyncPostgresSaver + LANGGRAPH_STRICT_MSGPACK=true)
+   ├── macro_regime_node   ─▶ Deterministic scorer (0 API calls) | Hybrid Groq/Gemini (<=12 calls)
+   ├── drift_monitor_node  ─▶ SEBI consent/365d expiry, stale price & drawdown checks
+   ├── optimizer_node      ─▶ Analytical-Jacobian SciPy SLSQP + Decimal ROUND_HALF_EVEN sizer
+   ├── compliance_gate     ─▶ Non-bypassable SEBI IA + FINRA Rule 2111 / Reg BI gate
+   │     ├── REJECT        ─▶ remediation_node (capped) -> safe_fallback_node
+   │     └── ESCALATE_HITL ─▶ hitl_approval_node (interrupt() -> Command(resume=...))
+   ├── execution_node      ─▶ Sorted SELECT ... FOR UPDATE + double-entry ledger + idempotency key
+   └── audit_summary_node  ─▶ pg_advisory_xact_lock + canonical UTF-8 JSON SHA-256 chain
 ```
 
-## Quick Start (Bootstrap Preview)
+---
 
-> Note: Full database migrations, simulation runner, FastAPI API, and dashboard endpoints are added incrementally across upcoming implementation increments.
+## One-Command Evaluation Routines (`< 1 Minute`)
 
+### Option A: Local `make run` (Host Python `uv` + PG18 Container)
 ```bash
-# 1. Start PostgreSQL 18 container & apply migrations
-docker compose up -d --wait db
-uv run alembic upgrade head
-
-# 2. Seed deterministic 12-asset x 504-day market data (6,048 rows)
-uv run python -m apms.market.seed --mode synthetic --seed 42 --days 504
-
-# 3. Verify dependency lock, lint, and Markdown rules
-make check
-
-# 4. Run full 50-account x 504-day simulation (< 45s) & start API/Dashboard
 make run
-uv run uvicorn apms.api.app:app --host 0.0.0.0 --port 8000
 ```
+Starts `postgres:18-alpine`, applies Alembic migrations (`001` + `002` triggers), seeds 12-asset x 504-day market data and 50 heterogeneous accounts across 5 archetypes, runs the full 30-cycle / 504-day multi-agent simulation in deterministic offline mode, verifies `0` compliance breaches and `0` unbalanced transactions, and walks all `50/50` SHA-256 audit chains.
+
+### Option B: Full Containerized Stack (`docker compose`)
+```bash
+docker compose up --build --abort-on-container-exit
+```
+Builds the pinned non-root runtime image (`ghcr.io/astral-sh/uv:0.13.12` + `python:3.12.13-slim-trixie`), starts `postgres:18-alpine` (mounted at `/var/lib/postgresql`), executes migrations + full 50-account x 504-day simulation + audit chain verification inside the `eval` container, prints summary metrics, and exits cleanly (`0`).
+
+### Testing, Linting & Benchmarks
+```bash
+make test    # Pytest + Hypothesis + Testcontainers (postgres:18-alpine)
+make lint    # Ruff lint across src/, tests/, migrations/, scripts/, benchmarks/
+make bench   # Reproducible 1x (50 accts) & 10x (500 accts) benchmarks -> benchmarks/results.json
+```
+
+---
 
 ## REST / SSE API & Operator Dashboard
 
-Start the web server and visit `http://localhost:8000/` for the **Jinja2 + HTMX + Chart.js Operator Console** (zero Node build layer, `< 512 MB` RAM footprint) or `http://localhost:8000/docs` for Swagger OpenAPI:
+Start the web dashboard & API (locally or via `docker compose --profile web up -d`):
+
+```bash
+uv run uvicorn apms.api.app:app --host 0.0.0.0 --port 8000
+```
+
+Visit **`http://localhost:8000/`** for the lightweight server-rendered **Jinja2 + HTMX + Chart.js Operator Console** (zero Node.js build layer; `248.46 MB` `VmRSS` well under Render Free's `512 MB` RAM limit) or **`http://localhost:8000/docs`** for Swagger OpenAPI:
 
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/` | `GET` | Operator Dashboard (Fleet AUM, Archetypes, Drift, Compliance Log, HITL Queue, Hash-Chain Verifier) |
-| `/health` | `GET` | Liveness probe (`status`, `LANGGRAPH_STRICT_MSGPACK`, `llm_mode`) |
-| `/ready` | `GET` | Readiness probe verifying PostgreSQL 18 + compiled LangGraph workflow |
+| `/health` | `GET` | Liveness probe (`status`, `strict_msgpack`, `llm_mode`) |
+| `/ready` | `GET` | Readiness probe verifying PostgreSQL 18 + lifespan-compiled LangGraph workflow |
 | `/api/v1/portfolios` | `GET` | Fleet NAV, archetype breakdown, and 50-account summary list |
-| `/api/v1/portfolios/{id}/holdings` | `GET` | Cash balance and all 12 asset holdings |
-| `/api/v1/portfolios/{id}/metrics` | `GET` | Active risk profile bounds, compliance decisions, and orders |
+| `/api/v1/portfolios/{id}/holdings` | `GET` | Cash ledger balance and all 12 asset holdings |
+| `/api/v1/portfolios/{id}/metrics` | `GET` | Active risk profile bounds, compliance decisions, and recent orders |
 | `/api/v1/simulations/run` | `POST` | Run deterministic/hybrid simulation (supports `stream=true` SSE events) |
 | `/api/v1/approvals/pending` | `GET` | List PostgreSQL-checkpointed LangGraph `hitl_approval` interrupts |
 | `/api/v1/approvals/{thread_id}/resume` | `POST` | Resume HITL thread via `Command(resume=...)` with atomic PG18 settlement |
 | `/api/v1/audit/{account_id}/verify` | `GET` | Walk and verify per-account SHA-256 hash chain |
 
+---
+
+## Empirical Benchmarks (`benchmarks/results.json`)
+
+Measured against isolated `postgres:18-alpine` containers on Python `3.12.10` (`macOS arm64`, `8` cores):
+
+| Scale | Accounts | Horizon | Active Cycles | SLSQP Median | End-to-End Time | Orders Settled | Breaches / Unbalanced / Broken |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **1x** | `50` | `504` days | `30` | `0.507 ms` | `33.291 s` | `9,314` | `0 / 0 / 0` |
+| **10x** | `500` | `504` days | `30` | `0.461 ms` | `358.137 s` | `92,896` | `0 / 0 / 0` |
+
+- **SLSQP Throughput:** `1,888.7 solves/s` (`1x`) and `2,086.4 solves/s` (`10x`), `0` solver failures.
+- **Container Memory Footprint (`apms:dev`):** `248.46 MB` `VmRSS` (`183.4 MiB` Docker working set vs. `512 MB` Render Free limit).
+- **Test Coverage:** `17/17` Pytest + Hypothesis + PG18 Testcontainers suites passing at `87.74%` statement coverage.
+
+---
+
+## Free-Tier Cloud Deployment (`Render Free` + `Neon Free PG18`)
+
+See [`render.yaml`](render.yaml) and [`RUNBOOK.md`](RUNBOOK.md) for configuring Neon's pooled PgBouncer `DATABASE_URL` (`prepare_threshold=None`) alongside `DIRECT_DATABASE_URL` for Alembic DDL.
+
+---
+
 ## Repository Layout
 
 ```text
 Autonomous_Portfolio_Management_System/
-├── Dockerfile               # Multi-stage uv 0.13.12 + python:3.12.13-slim-trixie non-root build
-├── compose.yaml             # Local PostgreSQL 18 (mounted at /var/lib/postgresql) + app stack
-├── Makefile                 # make run, make test, make lint, make bench, make check
-├── pyproject.toml           # Pinned Python 3.12 dependencies, Ruff & Pytest config
-├── uv.lock                  # Reproducible dependency lockfile
-├── scripts/                 # Commit governance and Markdown validation scripts
-├── src/apms/                # Core APMS Python package
-├── SUBMISSION.md            # Strict <=800-word technical submission report
-└── AI_AUDIT_LOG.md          # Authentic log of AI assumptions, bugs, and fixes
+├── Dockerfile                 # Multi-stage uv:0.13.12 + python:3.12.13-slim-trixie non-root build
+├── compose.yaml               # Local postgres:18-alpine (/var/lib/postgresql) + eval/web stack
+├── render.yaml                # Free-tier Render Docker Web Service Blueprint
+├── Makefile                   # make run, make test, make lint, make bench, make check
+├── pyproject.toml & uv.lock   # Pinned Python 3.12 dependencies & Ruff/Pytest/Coverage config
+├── alembic.ini & migrations/  # PG18 schema, deferred balance trigger & 3-layer audit guards
+├── .github/workflows/ci.yml   # Automated PG18 CI, coverage >=85%, Docker build & governance audit
+├── benchmarks/                # Reproducible 1x & 10x benchmark harness + results.json
+├── scripts/                   # check_commit_msg.py & check_md_rules.py
+├── src/apms/                  # Modular APMS Python package (config, db, audit, market, compliance, optimizer, agents, simulation, api, ui)
+├── tests/                     # Hypothesis property, unit, and PG18 Testcontainers integration suites
+├── ARCHITECTURE.md            # Deep architecture, SQL/locking spec & scaling profile
+├── COMPLIANCE.md              # SEBI IA + FINRA Rule 2111 / Reg BI rule matrix
+├── RUNBOOK.md                 # Operations, crash recovery, Neon/Render deployment & forensic audit
+├── AI_AUDIT_LOG.md            # Authentic log of AI tools used & real bugs fixed
+└── SUBMISSION.md              # Strict <=800-word technical submission report
 ```
