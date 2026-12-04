@@ -30,3 +30,15 @@ This document records AI tools used during engineering of the **Autonomous Portf
 - **Failure Observed:** During the 50-account x 504-day simulation, `825` post-trade `has_active_mandate_breach` checks flagged tiny `0.0001`–`0.002` excesses over `max_single` (`0.250170 > 0.25`) caused by fee-reduced `post_nav`, skipped dust trims, and uninvested cash pushing `TBILL_CASH` above `max_single` (plus `STAGFLATION_SPIKE` day `400` colliding with monthly day `400`).
 - **Root Cause:** Optimization at hard boundary limits leaves zero slack for transaction fees (`post_nav = pre_nav - fees`) and `ROUND_HALF_EVEN` / `ROUND_DOWN` sizing residuals; settlement USD cash is liquidity rather than ETF concentration.
 - **Technical Fix:** Added `25 bps` boundary safety margin (`safety_margin=0.0025`) in `optimize_portfolio`, enabled sub-`$100` `SELL` trims whenever a holding exceeds its target cap, separated `uninvested_cash_weight` from ETF concentration in `has_active_mandate_breach`, and moved `STAGFLATION_SPIKE` to day `410` (`30` distinct cycles).
+
+### Incident 5 — FastAPI `Form(...)` Requires Unpinned `python-multipart` (`src/apms/ui/routes.py`)
+- **Buggy Assumption:** Declared `Annotated[bool, Form()]` on HTMX `application/x-www-form-urlencoded` endpoints assuming `Form(...)` only requires `python-multipart` for multipart file uploads.
+- **Failure Observed:** Starting `uvicorn apms.api.app:app` failed at route registration with `RuntimeError: Form data requires "python-multipart" to be installed.`
+- **Root Cause:** FastAPI unconditionally enforces `ensure_multipart_is_installed()` whenever `Form(...)` metadata is attached to any route parameter.
+- **Technical Fix:** Replaced `Form(...)` with query/urlencoded body parsing via `urllib.parse.parse_qs` inside `src/apms/ui/routes.py`, preserving HTMX form compatibility without adding extra dependencies to the slim container.
+
+### Incident 6 — Alphabetical `thread_id` Query Masked New HITL Interrupts (`src/apms/api/routes/approvals.py`)
+- **Buggy Assumption:** Queried `SELECT DISTINCT thread_id FROM checkpoints ... ORDER BY thread_id DESC LIMIT 200` to find pending HITL approvals.
+- **Failure Observed:** `GET /api/v1/approvals/pending` missed newly created `sim:hitl_demo_...` interrupts because 1,500 older `sim:sim_2026...` threads sorted alphabetically ahead of `sim:hitl_demo_...` (`'s' > 'h'`) and filled the `LIMIT 200` window.
+- **Root Cause:** Lexicographical ordering by `thread_id` ignores checkpoint recency and scans completed threads unnecessarily.
+- **Technical Fix:** Queried `checkpoint_writes WHERE channel = '__interrupt__'` grouped by `thread_id` and ordered by `MAX(checkpoint_id) DESC` (LangGraph's time-ordered UUIDv6), scanning only threads that emitted an interrupt with newest first.

@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="kpi-grid">
+  <div class="kpi">
+    <div class="kpi-label">Total Fleet NAV</div>
+    <div class="kpi-value">${{ "{:,.2f}".format(fleet_nav) }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Managed Accounts</div>
+    <div class="kpi-value">{{ total_accounts }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Orders Settled</div>
+    <div class="kpi-value">{{ "{:,}".format(orders_count) }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Compliance Breaches</div>
+    <div class="kpi-value" style="color: {{ '#4ade80' if compliance_breaches == 0 else '#f87171' }};">
+      {{ compliance_breaches }}
+    </div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Unbalanced Ledger Tx</div>
+    <div class="kpi-value" style="color: {{ '#4ade80' if unbalanced_tx == 0 else '#f87171' }};">
+      {{ unbalanced_tx }}
+    </div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">SHA-256 Chains Intact</div>
+    <div class="kpi-value" style="color: {{ '#4ade80' if intact_chains == total_chains else '#f87171' }};">
+      {{ intact_chains }} / {{ total_chains }}
+    </div>
+  </div>
+</section>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2>Fleet AUM & Max Drawdown by Archetype</h2>
+      <span class="muted">5 Suitability Archetypes</span>
+    </div>
+    <canvas id="archetypeChart" height="165"></canvas>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Interactive HITL Approval Queue</h2>
+      <form hx-post="/ui/approvals/demo-interrupt" hx-target="#approvals-box" hx-swap="innerHTML">
+        <input type="hidden" name="external_code" value="ACCT_0001" />
+        <button type="submit" class="btn btn-primary">Trigger Demo Drawdown HITL</button>
+      </form>
+    </div>
+    <div id="approvals-box" hx-get="/ui/partials/approvals" hx-trigger="load">
+      {% include "partials/approvals_queue.html" %}
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2>Client Portfolios ({{ portfolios|length }})</h2>
+      <form method="get" action="/">
+        <select name="archetype" onchange="this.form.submit()">
+          <option value="ALL" {% if selected_archetype == 'ALL' %}selected{% endif %}>All Archetypes</option>
+          {% for a in archetype_list %}
+          <option value="{{ a.archetype }}" {% if selected_archetype == a.archetype %}selected{% endif %}>{{ a.archetype }}</option>
+          {% endfor %}
+        </select>
+      </form>
+    </div>
+    <div class="scroll-box">
+      <table>
+        <thead>
+          <tr>
+            <th>Account</th>
+            <th>Archetype</th>
+            <th>NAV</th>
+            <th>Drawdown</th>
+            <th>Turnover</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in portfolios %}
+          <tr class="clickable" hx-get="/ui/partials/portfolios/{{ p.id }}" hx-target="#portfolio-detail" hx-swap="innerHTML">
+            <td><code>{{ p.external_code }}</code></td>
+            <td>{{ p.archetype }}</td>
+            <td>${{ "{:,.0f}".format(p.nav) }}</td>
+            <td>{{ "{:.2f}%".format(p.current_drawdown * 100) }}</td>
+            <td>{{ "{:.2f}x".format(p.annualized_turnover) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Selected Portfolio Holdings & Mandate</h2>
+      <span class="muted">Click any row on the left</span>
+    </div>
+    <div id="portfolio-detail">
+      <p class="muted">Select a client account to inspect live Decimal holdings, cash balance, and SEBI/FINRA mandate ceilings.</p>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <h2>Compliance Gate Log (SEBI IA + FINRA 2111)</h2>
+      <select name="verdict" hx-get="/ui/partials/compliance" hx-target="#compliance-log" hx-swap="innerHTML">
+        <option value="ALL">All Verdicts</option>
+        <option value="REJECT">REJECT Only</option>
+        <option value="ESCALATE_HITL">ESCALATE_HITL Only</option>
+        <option value="PASS">PASS Only</option>
+      </select>
+    </div>
+    <div id="compliance-log" class="scroll-box">
+      {% include "partials/compliance_log.html" %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Live SHA-256 Hash-Chain Verifier</h2>
+      <form hx-get="/ui/partials/audit-verify" hx-target="#audit-result" hx-swap="innerHTML">
+        <select name="account_id">
+          {% for code in account_codes %}
+          <option value="{{ code }}">{{ code }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary">Verify Chain</button>
+      </form>
+    </div>
+    <div id="audit-result" hx-get="/ui/partials/audit-verify?account_id={{ account_codes[0] }}" hx-trigger="load">
+      <p class="muted">Loading verification...</p>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Live SSE Simulation Runner</h2>
+    <button class="btn btn-primary" onclick="runSseSimulation()">Stream 5-Account x 42-Day Check (SSE)</button>
+  </div>
+  <div id="sse-status" class="muted">Click to stream cycle-by-cycle LangGraph telemetry via <code>POST /api/v1/simulations/run</code>.</div>
+</div>
+
+<script>
+  const archLabels = {{ archetype_list | map(attribute='archetype') | list | tojson }};
+  const archNavM = {{ archetype_list | map(attribute='total_nav') | list | tojson }}.map(v => +(v / 1e6).toFixed(2));
+  const archMaxDd = {{ archetype_list | map(attribute='max_dd') | list | tojson }}.map(v => +(v * 100).toFixed(2));
+
+  const ctx = document.getElementById('archetypeChart');
+  if (ctx && typeof Chart !== 'undefined') {
+    new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: archLabels,
+        datasets: [
+          {
+            label: 'Total AUM ($M)',
+            data: archNavM,
+            backgroundColor: 'rgba(56, 189, 248, 0.72)',
+            yAxisID: 'y',
+          },
+          {
+            label: 'Max Drawdown (%)',
+            data: archMaxDd,
+            backgroundColor: 'rgba(245, 158, 11, 0.72)',
+            yAxisID: 'y1',
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: '#e6edf7' } } },
+        scales: {
+          x: { ticks: { color: '#93a4c3' }, grid: { color: '#253453' } },
+          y: { position: 'left', ticks: { color: '#38bdf8' }, grid: { color: '#253453' } },
+          y1: { position: 'right', ticks: { color: '#fbbf24' }, grid: { drawOnChartArea: false } }
+        }
+      }
+    });
+  }
+
+  async function runSseSimulation() {
+    const out = document.getElementById('sse-status');
+    out.textContent = 'Starting SSE stream...';
+    const resp = await fetch('/api/v1/simulations/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+      body: JSON.stringify({ accounts: 5, days: 42, seed: 42, mode: 'deterministic', stream: true })
+    });
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() || '';
+      for (const block of parts) {
+        if (block.includes('event: complete')) {
+          const dataLine = block.split('\n').find(l => l.startsWith('data: '));
+          if (dataLine) {
+            const d = JSON.parse(dataLine.slice(6));
+            out.innerHTML = `<span class="badge badge-ok">COMPLETE</span> elapsed=${d.total_elapsed_s}s, orders=${d.orders_settled}, breaches=${d.compliance_breaches}, unbalanced=${d.unbalanced_tx}`;
+          }
+        } else if (block.includes('event: cycle')) {
+          const dataLine = block.split('\n').find(l => l.startsWith('data: '));
+          if (dataLine) {
+            const c = JSON.parse(dataLine.slice(6));
+            out.textContent = `Cycle ${c.cycle_idx}/${c.total_cycles} (day ${c.trading_day}, ${c.trigger_type}, regime=${c.macro_regime}) — ${c.cycle_ms}ms`;
+          }
+        }
+      }
+    }
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,40 @@
+<div>
+  <p>
+    <strong><code>{{ client.external_code }}</code></strong> — {{ client.archetype }}
+    | NAV: <strong>${{ "{:,.2f}".format(portfolio.nav) }}</strong>
+    | Cash: <strong>${{ "{:,.2f}".format(cash_bal) }}</strong>
+  </p>
+  {% if profile %}
+  <p class="muted">
+    Mandate v{{ profile.version }}:
+    max_equity=<code>{{ "{:.0%}".format(profile.max_equity) }}</code>,
+    min_cash=<code>{{ "{:.0%}".format(profile.min_cash) }}</code>,
+    max_single=<code>{{ "{:.0%}".format(profile.max_single) }}</code>,
+    max_dur=<code>{{ "{:.1f}y".format(profile.max_fi_duration) }}</code>,
+    esg_only=<code>{{ profile.esg_only }}</code>,
+    restricted=<code>{{ client.restricted_tickers }}</code>
+  </p>
+  {% endif %}
+  <div class="scroll-box">
+    <table>
+      <thead>
+        <tr>
+          <th>Asset</th>
+          <th>Quantity</th>
+          <th>Market Value</th>
+          <th>Weight</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in holdings %}
+        <tr>
+          <td><code>{{ h.asset_code }}</code></td>
+          <td>{{ "{:,.4f}".format(h.quantity) }}</td>
+          <td>${{ "{:,.2f}".format(h.market_value) }}</td>
+          <td>{{ "{:.2%}".format(h.current_weight) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

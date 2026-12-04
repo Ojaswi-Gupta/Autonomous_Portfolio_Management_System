@@ -1,0 +1,36 @@
+<div>
+  <p>
+    Chain: <code>{{ result.account_chain_key }}</code> |
+    Status:
+    {% if result.intact %}
+    <span class="badge badge-ok">INTACT ({{ result.event_count }} events)</span>
+    {% else %}
+    <span class="badge badge-err">TAMPERED ({{ result.failures|length }} failures)</span>
+    {% endif %}
+  </p>
+  {% if result.head_hash %}
+  <p class="muted">Head SHA-256: <code>{{ result.head_hash }}</code></p>
+  {% endif %}
+  <div class="scroll-box" style="max-height: 240px;">
+    <table>
+      <thead>
+        <tr>
+          <th>Seq</th>
+          <th>Event Type</th>
+          <th>Timestamp (UTC)</th>
+          <th>Event Hash</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in events %}
+        <tr>
+          <td>{{ ev.seq_no }}</td>
+          <td><code>{{ ev.event_type }}</code></td>
+          <td class="muted">{{ ev.created_at_iso }}</td>
+          <td><code>{{ ev.event_hash[:16] }}...</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

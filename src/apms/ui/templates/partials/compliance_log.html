@@ -1,0 +1,24 @@
+<table>
+  <thead>
+    <tr>
+      <th>Account</th>
+      <th>Verdict</th>
+      <th>Rules</th>
+      <th>Reason</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for d in recent_decisions %}
+    <tr>
+      <td><code>{{ d.external_code }}</code></td>
+      <td>
+        <span class="badge {% if d.verdict == 'PASS' %}badge-ok{% elif d.verdict == 'ESCALATE_HITL' %}badge-warn{% else %}badge-err{% endif %}">
+          {{ d.verdict }}
+        </span>
+      </td>
+      <td><code>{{ d.rule_ids }}</code></td>
+      <td class="muted">{{ d.reason[:90] }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

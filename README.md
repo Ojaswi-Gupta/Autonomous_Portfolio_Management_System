@@ -33,7 +33,28 @@ uv run python -m apms.market.seed --mode synthetic --seed 42 --days 504
 
 # 3. Verify dependency lock, lint, and Markdown rules
 make check
+
+# 4. Run full 50-account x 504-day simulation (< 45s) & start API/Dashboard
+make run
+uv run uvicorn apms.api.app:app --host 0.0.0.0 --port 8000
 ```
+
+## REST / SSE API & Operator Dashboard
+
+Start the web server and visit `http://localhost:8000/` for the **Jinja2 + HTMX + Chart.js Operator Console** (zero Node build layer, `< 512 MB` RAM footprint) or `http://localhost:8000/docs` for Swagger OpenAPI:
+
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/` | `GET` | Operator Dashboard (Fleet AUM, Archetypes, Drift, Compliance Log, HITL Queue, Hash-Chain Verifier) |
+| `/health` | `GET` | Liveness probe (`status`, `LANGGRAPH_STRICT_MSGPACK`, `llm_mode`) |
+| `/ready` | `GET` | Readiness probe verifying PostgreSQL 18 + compiled LangGraph workflow |
+| `/api/v1/portfolios` | `GET` | Fleet NAV, archetype breakdown, and 50-account summary list |
+| `/api/v1/portfolios/{id}/holdings` | `GET` | Cash balance and all 12 asset holdings |
+| `/api/v1/portfolios/{id}/metrics` | `GET` | Active risk profile bounds, compliance decisions, and orders |
+| `/api/v1/simulations/run` | `POST` | Run deterministic/hybrid simulation (supports `stream=true` SSE events) |
+| `/api/v1/approvals/pending` | `GET` | List PostgreSQL-checkpointed LangGraph `hitl_approval` interrupts |
+| `/api/v1/approvals/{thread_id}/resume` | `POST` | Resume HITL thread via `Command(resume=...)` with atomic PG18 settlement |
+| `/api/v1/audit/{account_id}/verify` | `GET` | Walk and verify per-account SHA-256 hash chain |
 
 ## Repository Layout
 
