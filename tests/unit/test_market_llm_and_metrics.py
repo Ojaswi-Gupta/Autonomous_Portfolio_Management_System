@@ -104,6 +104,17 @@ def test_csv_loader_stress_and_yfinance_cache_roundtrip(tmp_path: Path) -> None:
         )
         assert len(fb) == 20 * 12
 
+    # Cache hit respects requested days truncation cleanly
+    from apms.market.fetcher import _save_cache
+
+    cache_stem = tmp_path / "yfinance_2024-01-02_2024-02-03"
+    _save_cache(df, cache_stem)
+    cached_trimmed = fetch_market_prices_with_fallback(
+        start=date(2024, 1, 2), end=date(2024, 2, 3), cache_dir=tmp_path, seed=7, days=10
+    )
+    assert cached_trimmed["trading_day"].max() == 10
+    assert len(cached_trimmed) == 10 * 12
+
 
 def test_portfolio_metrics_edge_and_normal_cases() -> None:
     single = compute_portfolio_metrics(

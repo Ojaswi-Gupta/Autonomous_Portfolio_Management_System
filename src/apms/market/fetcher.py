@@ -60,12 +60,13 @@ def fetch_market_prices_with_fallback(
     days: int = 504,
 ) -> pd.DataFrame:
     """Fetch 12-asset proxy prices via yfinance with local cache and synthetic 429 fallback."""
-    end_date = end or (start + timedelta(days=int(days * 1.48)))
+    end_date = end or (start + timedelta(days=int(days * 1.60)))
     cache_stem = cache_dir / f"yfinance_{start.isoformat()}_{end_date.isoformat()}"
 
     cached = _load_cache(cache_stem)
     if cached is not None and not cached.empty:
-        return sanitize_market_prices(cached)
+        trimmed = cached[cached["trading_day"] <= days].copy()
+        return sanitize_market_prices(trimmed)
 
     tickers = [a.proxy_ticker for a in ASSET_UNIVERSE]
     try:

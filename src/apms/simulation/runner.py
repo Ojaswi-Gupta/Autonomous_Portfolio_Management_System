@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -60,8 +61,10 @@ from apms.db.session import (
     init_checkpointer,
 )
 from apms.market.analytics import estimate_market_inputs
+from apms.market.fetcher import fetch_market_prices_with_fallback
+from apms.market.scenarios import inject_default_stress_schedule
 from apms.market.seed import seed_market_prices
-from apms.market.synthetic import generate_synthetic_market
+from apms.market.synthetic import generate_synthetic_market, load_prices_from_csv
 from apms.market.universe import ASSET_CODES
 from apms.simulation.metrics import (
     PortfolioMetrics,
@@ -105,15 +108,42 @@ class _AccountRuntime:
     orders_executed: int = 0
 
 
-def _build_active_cycle_schedule(days: int) -> list[tuple[int, str]]:
-    """Build 24 monthly + 6 shock active rebalance days across the horizon."""
+def _build_active_cycle_schedule(
+    days: int, *, include_shocks: bool = True
+) -> list[tuple[int, str]]:
+    """Build monthly + optional shock active rebalance days across the horizon."""
     monthly_days = set(range(1, days + 1, 21))
-    shock_days = {d for d in STRESS_SHOCK_DAYS if d <= days}
+    shock_days = {d for d in STRESS_SHOCK_DAYS if d <= days} if include_shocks else set()
     combined = sorted(monthly_days | shock_days)
     return [
         (d, STRESS_SHOCK_DAYS[d] if d in shock_days else "MONTHLY")
         for d in combined
     ]
+
+
+def _load_market_dataframe(
+    *,
+    market_source: Literal["synthetic", "yfinance", "csv"],
+    days: int,
+    seed: int,
+    inject_shocks: bool,
+    csv_path: str | Path | None,
+):
+    """Load market price panel from synthetic generator, cached yfinance, or custom CSV."""
+    if market_source == "synthetic":
+        return generate_synthetic_market(seed=seed, days=days, inject_shocks=inject_shocks)
+    if market_source == "yfinance":
+        df = fetch_market_prices_with_fallback(days=days, seed=seed)
+    elif market_source == "csv":
+        if not csv_path:
+            raise ValueError("csv_path is required when market_source='csv'")
+        df = load_prices_from_csv(csv_path, max_days=days)
+    else:
+        raise ValueError(f"Unsupported market_source: {market_source!r}")
+
+    if inject_shocks and not df.empty:
+        df = inject_default_stress_schedule(df)
+    return df
 
 
 async def _ensure_account_ledgers(
@@ -607,6 +637,8 @@ async def run_simulation(
     days: int = 504,
     seed: int = 42,
     mode: Literal["deterministic", "hybrid"] = "deterministic",
+    market_source: Literal["synthetic", "yfinance", "csv"] = "synthetic",
+    csv_path: str | Path | None = None,
     run_id: str | None = None,
     max_concurrency: int | None = None,
     inject_shocks: bool = True,
@@ -614,21 +646,29 @@ async def run_simulation(
     settings: Settings | None = None,
     progress_callback: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> SimulationSummary:
-    """Execute end-to-end 50-account x 504-day multi-agent portfolio simulation."""
+    """Execute end-to-end multi-agent portfolio simulation over synthetic or real data."""
     t_wall_start = time.perf_counter()
     cfg = settings or get_settings()
     conc = max_concurrency or cfg.max_concurrency
     ts_slug = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     sim_run_id = run_id or f"sim_{ts_slug}_{uuid.uuid4().hex[:6]}"
 
-    # Prepare deterministic 504-day market data (with 6 stress scenarios if enabled)
-    market_df = generate_synthetic_market(seed=seed, days=days, inject_shocks=inject_shocks)
+    market_df = _load_market_dataframe(
+        market_source=market_source,
+        days=days,
+        seed=seed,
+        inject_shocks=inject_shocks,
+        csv_path=csv_path,
+    )
     px_pivot = market_df.pivot(index="trading_day", columns="asset_code", values="close_price")[
         list(ASSET_CODES)
     ]
     ret_pivot = market_df.pivot(index="trading_day", columns="asset_code", values="daily_return")[
         list(ASSET_CODES)
     ]
+    effective_days = len(px_pivot)
+    if effective_days < 1:
+        raise ValueError("Market dataset contains zero trading days.")
     day_dates = (
         market_df.drop_duplicates("trading_day")
         .set_index("trading_day")["trade_date"]
@@ -660,16 +700,22 @@ async def run_simulation(
         checkpointer = await init_checkpointer(pool, cfg)
         graph = build_portfolio_graph(checkpointer=checkpointer)
 
+        first_date = day_dates[1]
+        first_dt = datetime(first_date.year, first_date.month, first_date.day, 9, 30, tzinfo=UTC)
+
         async with session_factory() as session:
             await seed_market_prices(session, market_df)
-            await seed_client_accounts(session, count=accounts, seed=seed)
+            await seed_client_accounts(session, count=accounts, seed=seed, as_of=first_dt)
             mandates = await load_client_mandates(session)
             mandates = mandates[:accounts]
+            if any(m.expires_at < first_dt for m in mandates):
+                await _renew_all_profiles(session, first_dt)
+                mandates = (await load_client_mandates(session))[:accounts]
             _, ledger_maps = await _ensure_account_ledgers(session, mandates)
             runtimes = await _load_runtime_states(session, mandates, ledger_maps)
             await session.commit()
 
-        schedule = _build_active_cycle_schedule(days)
+        schedule = _build_active_cycle_schedule(effective_days, include_shocks=inject_shocks)
         cycle_map = {day: (idx + 1, trig) for idx, (day, trig) in enumerate(schedule)}
         sem = asyncio.Semaphore(conc)
 
@@ -686,7 +732,7 @@ async def run_simulation(
         cycles_completed = 0
         cycle_latencies_ms: list[float] = []
 
-        for t_day in range(1, days + 1):
+        for t_day in range(1, effective_days + 1):
             t_idx = t_day - 1
             t_date = day_dates[t_day]
             as_of_dt = datetime(t_date.year, t_date.month, t_date.day, 16, 0, tzinfo=UTC)
@@ -902,7 +948,7 @@ async def run_simulation(
         return SimulationSummary(
             run_id=sim_run_id,
             accounts=len(runtimes),
-            trading_days=days,
+            trading_days=effective_days,
             active_cycles=cycles_completed,
             llm_mode=mode,
             llm_calls=llm_calls,
@@ -945,6 +991,24 @@ def main() -> int:
         default="deterministic",
         help="LLM routing mode.",
     )
+    parser.add_argument(
+        "--market-source",
+        choices=["synthetic", "yfinance", "csv"],
+        default="synthetic",
+        help="Market price dataset source.",
+    )
+    parser.add_argument(
+        "--csv-path",
+        type=Path,
+        default=None,
+        help="CSV path when --market-source=csv.",
+    )
+    parser.add_argument(
+        "--no-shocks",
+        dest="inject_shocks",
+        action="store_false",
+        help="Disable synthetic stress shocks across the horizon.",
+    )
     parser.add_argument("--run-id", type=str, default=None, help="Explicit simulation run ID.")
     parser.add_argument("--concurrency", type=int, default=None, help="Bounded worker count.")
     args = parser.parse_args()
@@ -955,8 +1019,11 @@ def main() -> int:
             days=args.days,
             seed=args.seed,
             mode=args.mode,
+            market_source=args.market_source,
+            csv_path=args.csv_path,
             run_id=args.run_id,
             max_concurrency=args.concurrency,
+            inject_shocks=args.inject_shocks,
         )
     )
     print(json.dumps(summary.to_dict(), indent=2))

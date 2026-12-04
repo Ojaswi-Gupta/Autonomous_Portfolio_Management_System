@@ -117,6 +117,8 @@ class SimulationRunRequest(BaseModel):
     days: int = Field(default=504, ge=21, le=1008)
     seed: int = Field(default=42)
     mode: Literal["deterministic", "hybrid"] = Field(default="deterministic")
+    market_source: Literal["synthetic", "yfinance", "csv"] = Field(default="synthetic")
+    csv_path: str | None = Field(default=None)
     inject_shocks: bool = Field(default=True)
     auto_resolve_hitl: bool = Field(default=True)
     stream: bool = Field(default=False)

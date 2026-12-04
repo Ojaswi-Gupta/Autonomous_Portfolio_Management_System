@@ -143,7 +143,13 @@
 <div class="card">
   <div class="card-header">
     <h2>Live SSE Simulation Runner</h2>
-    <button class="btn btn-primary" onclick="runSseSimulation()">Stream 5-Account x 42-Day Check (SSE)</button>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <select id="sse-market-source">
+        <option value="synthetic">Synthetic (Offline + Shocks)</option>
+        <option value="yfinance">Real ETF Proxies (yfinance)</option>
+      </select>
+      <button class="btn btn-primary" onclick="runSseSimulation()">Stream 5-Account x 42-Day Check (SSE)</button>
+    </div>
   </div>
   <div id="sse-status" class="muted">Click to stream cycle-by-cycle LangGraph telemetry via <code>POST /api/v1/simulations/run</code>.</div>
 </div>
@@ -188,11 +194,20 @@
 
   async function runSseSimulation() {
     const out = document.getElementById('sse-status');
-    out.textContent = 'Starting SSE stream...';
+    const source = document.getElementById('sse-market-source')?.value || 'synthetic';
+    out.textContent = `Starting SSE stream (${source})...`;
     const resp = await fetch('/api/v1/simulations/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
-      body: JSON.stringify({ accounts: 5, days: 42, seed: 42, mode: 'deterministic', stream: true })
+      body: JSON.stringify({
+        accounts: 5,
+        days: 42,
+        seed: 42,
+        mode: 'deterministic',
+        market_source: source,
+        inject_shocks: source === 'synthetic',
+        stream: true
+      })
     });
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();

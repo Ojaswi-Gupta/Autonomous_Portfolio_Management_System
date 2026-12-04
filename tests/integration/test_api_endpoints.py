@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import httpx
+import pytest
 
 from apms.api import create_app
 from apms.config import Settings
+from apms.market.synthetic import generate_synthetic_market
 from apms.simulation import run_simulation
 
 
@@ -113,3 +116,38 @@ async def test_end_to_end_api_sse_hitl_and_dashboard_routes(
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
             assert r_ui_demo.status_code == 200 and "ACCT_0002" in r_ui_demo.text
+
+
+async def test_custom_csv_market_source_and_day_clamping(
+    test_settings: Settings,
+    tmp_path: Path,
+) -> None:
+    """Verify real/custom CSV ingestion and graceful clamping when CSV < requested days."""
+    synth = generate_synthetic_market(seed=9, days=25, inject_shocks=False)
+    wide = synth.pivot(index="trade_date", columns="asset_code", values="close_price")
+    csv_file = tmp_path / "out_of_sample_25d.csv"
+    wide.to_csv(csv_file)
+
+    with pytest.raises(ValueError, match="csv_path is required"):
+        await run_simulation(
+            accounts=2,
+            days=25,
+            market_source="csv",
+            settings=test_settings,
+        )
+
+    summary = await run_simulation(
+        accounts=3,
+        days=60,
+        seed=9,
+        mode="deterministic",
+        market_source="csv",
+        csv_path=csv_file,
+        inject_shocks=False,
+        settings=test_settings,
+    )
+    assert summary.accounts == 3
+    assert summary.trading_days == 25
+    assert summary.compliance_breaches == 0
+    assert summary.unbalanced_tx == 0
+    assert summary.broken_audit_chains == 0
