@@ -1,0 +1,161 @@
+{
+  "generated_at_utc": "2026-12-04T07:17:26.530204+00:00",
+  "environment": {
+    "python": "3.12.10",
+    "platform": "macOS-26.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu_count": 8,
+    "postgres_image": "postgres:18-alpine",
+    "llm_mode": "deterministic"
+  },
+  "scales": {
+    "1x": {
+      "accounts": 50,
+      "days": 504,
+      "concurrency": 8,
+      "slsqp_microbench": {
+        "solves": 1500,
+        "total_s": 0.794,
+        "median_ms": 0.507,
+        "p95_ms": 0.785,
+        "solves_per_sec": 1888.7,
+        "failures": 0
+      },
+      "simulation": {
+        "run_id": "sim_20261204T071731Z_a0edcb",
+        "accounts": 50,
+        "trading_days": 504,
+        "active_cycles": 30,
+        "llm_mode": "deterministic",
+        "llm_calls": 0,
+        "total_elapsed_s": 33.291,
+        "avg_cycle_ms": 1048.0,
+        "orders_settled": 9314,
+        "hitl_interrupts": 24,
+        "fallbacks_triggered": 107,
+        "compliance_breaches": 0,
+        "unbalanced_tx": 0,
+        "broken_audit_chains": 0,
+        "total_audit_events": 1602,
+        "fleet_initial_aum": 299915000.0,
+        "fleet_final_aum": 318060782.14,
+        "mean_cagr": 0.028538,
+        "mean_sharpe": -0.0458,
+        "mean_sortino": -0.0602,
+        "worst_max_drawdown": 0.209988,
+        "mean_annualized_turnover": 4.5967,
+        "drained_early": false,
+        "archetype_metrics": {
+          "AGGRESSIVE": {
+            "accounts": 10.0,
+            "mean_cagr": 0.04658,
+            "mean_sharpe": 0.1133,
+            "worst_max_drawdown": 0.209988
+          },
+          "CONSERVATIVE": {
+            "accounts": 11.0,
+            "mean_cagr": 0.033485,
+            "mean_sharpe": -0.0491,
+            "worst_max_drawdown": 0.156654
+          },
+          "ESG_INSTITUTIONAL": {
+            "accounts": 11.0,
+            "mean_cagr": 0.037244,
+            "mean_sharpe": 0.0164,
+            "worst_max_drawdown": 0.163852
+          },
+          "GROWTH": {
+            "accounts": 8.0,
+            "mean_cagr": -0.004971,
+            "mean_sharpe": -0.2634,
+            "worst_max_drawdown": 0.15752
+          },
+          "MODERATE": {
+            "accounts": 10.0,
+            "mean_cagr": 0.022284,
+            "mean_sharpe": -0.0954,
+            "worst_max_drawdown": 0.174508
+          }
+        }
+      }
+    },
+    "10x": {
+      "accounts": 500,
+      "days": 504,
+      "concurrency": 16,
+      "slsqp_microbench": {
+        "solves": 15000,
+        "total_s": 7.189,
+        "median_ms": 0.461,
+        "p95_ms": 0.742,
+        "solves_per_sec": 2086.4,
+        "failures": 0
+      },
+      "simulation": {
+        "run_id": "sim_20261204T071813Z_61369e",
+        "accounts": 500,
+        "trading_days": 504,
+        "active_cycles": 30,
+        "llm_mode": "deterministic",
+        "llm_calls": 0,
+        "total_elapsed_s": 358.137,
+        "avg_cycle_ms": 11620.6,
+        "orders_settled": 92896,
+        "hitl_interrupts": 159,
+        "fallbacks_triggered": 1095,
+        "compliance_breaches": 0,
+        "unbalanced_tx": 0,
+        "broken_audit_chains": 0,
+        "total_audit_events": 16002,
+        "fleet_initial_aum": 2897369000.0,
+        "fleet_final_aum": 3076760797.09,
+        "mean_cagr": 0.027773,
+        "mean_sharpe": -0.047,
+        "mean_sortino": -0.0619,
+        "worst_max_drawdown": 0.217235,
+        "mean_annualized_turnover": 4.6443,
+        "drained_early": false,
+        "archetype_metrics": {
+          "AGGRESSIVE": {
+            "accounts": 100.0,
+            "mean_cagr": 0.049645,
+            "mean_sharpe": 0.1322,
+            "worst_max_drawdown": 0.214096
+          },
+          "CONSERVATIVE": {
+            "accounts": 101.0,
+            "mean_cagr": 0.037107,
+            "mean_sharpe": -0.0078,
+            "worst_max_drawdown": 0.156654
+          },
+          "ESG_INSTITUTIONAL": {
+            "accounts": 101.0,
+            "mean_cagr": 0.036868,
+            "mean_sharpe": 0.0092,
+            "worst_max_drawdown": 0.165409
+          },
+          "GROWTH": {
+            "accounts": 98.0,
+            "mean_cagr": -0.009693,
+            "mean_sharpe": -0.2935,
+            "worst_max_drawdown": 0.217235
+          },
+          "MODERATE": {
+            "accounts": 100.0,
+            "mean_cagr": 0.024006,
+            "mean_sharpe": -0.0812,
+            "worst_max_drawdown": 0.184353
+          }
+        }
+      }
+    }
+  },
+  "container_footprint": {
+    "available": true,
+    "ready_verified": true,
+    "image": "apms:dev",
+    "container_rss_mb": 248.46,
+    "docker_mem_usage": "183.4MiB / 3.825GiB",
+    "render_free_ram_limit_mb": 512
+  }
+}

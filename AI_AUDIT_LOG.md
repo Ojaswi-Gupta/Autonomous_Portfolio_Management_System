@@ -42,3 +42,15 @@ This document records AI tools used during engineering of the **Autonomous Portf
 - **Failure Observed:** `GET /api/v1/approvals/pending` missed newly created `sim:hitl_demo_...` interrupts because 1,500 older `sim:sim_2026...` threads sorted alphabetically ahead of `sim:hitl_demo_...` (`'s' > 'h'`) and filled the `LIMIT 200` window.
 - **Root Cause:** Lexicographical ordering by `thread_id` ignores checkpoint recency and scans completed threads unnecessarily.
 - **Technical Fix:** Queried `checkpoint_writes WHERE channel = '__interrupt__'` grouped by `thread_id` and ordered by `MAX(checkpoint_id) DESC` (LangGraph's time-ordered UUIDv6), scanning only threads that emitted an interrupt with newest first.
+
+### Incident 7 — `coverage.py` Dropped Trace Hooks Across SQLAlchemy `greenlet` Switches (`pyproject.toml`)
+- **Buggy Assumption:** Ran `pytest --cov=src/apms` using default `coverage` thread concurrency while testing `sqlalchemy[asyncio]` async routes.
+- **Failure Observed:** Coverage initially reported `83.51%` (`< 85%`) with lines immediately following `await session.execute(...)` in `health.py`, `portfolios.py`, and `ui/routes.py` marked unexecuted despite HTTP 200 test assertions passing.
+- **Root Cause:** SQLAlchemy's async adapter switches execution across `greenlet` frames; without `concurrency = ["greenlet", "thread"]`, `sys.settrace` stops tracking lines resumed on `greenlet` continuations.
+- **Technical Fix:** Added `concurrency = ["greenlet", "thread"]` under `[tool.coverage.run]` in `pyproject.toml`, restoring accurate `87.74%` statement coverage.
+
+### Incident 8 — Non-`exec` Shell Wrapper Masked `uvicorn` PID 1 RSS & `SIGTERM` Delivery (`Dockerfile`)
+- **Buggy Assumption:** Used `CMD ["sh", "-c", "uvicorn ..."]` without `exec` and read `/proc/1/status` `VmRSS` to measure runtime container memory.
+- **Failure Observed:** Container `/proc/1/status` reported `1.45 MB` (`sh`) while `docker stats` showed `267.6 MiB` used by the child `uvicorn` process; without `exec`, `SIGTERM` also hits `/bin/sh` instead of `uvicorn` lifespan shutdown.
+- **Root Cause:** `sh -c "..."` spawns a subshell as PID 1 unless `exec` replaces the shell process image.
+- **Technical Fix:** Updated `Dockerfile` `CMD` to `exec uvicorn ...` so `uvicorn` runs directly as PID 1 for accurate signal handling and summed `/proc/[0-9]*/status` `VmRSS` in `benchmarks/run_benchmarks.py`.

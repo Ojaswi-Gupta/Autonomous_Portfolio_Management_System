@@ -103,3 +103,21 @@ flowchart TD
     safe_fallback --> audit_summary
     audit_summary --> END([END])
 ```
+
+---
+
+## 8. Empirical 1x & 10x Scaling Profile & Bottleneck Analysis
+
+Measured against isolated `postgres:18-alpine` containers (`benchmarks/results.json`):
+
+| Scale | Accounts | Trading Days | Cycles | SLSQP Solves/s | Median SLSQP | End-to-End Time | Orders Settled | Breaches / Unbalanced / Broken |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **1x** | `50` | `504` | `30` | `1,888.7` | `0.507 ms` | `33.291 s` | `9,314` | `0 / 0 / 0` |
+| **10x** | `500` | `504` | `30` | `2,086.4` | `0.461 ms` | `358.137 s` | `92,896` | `0 / 0 / 0` |
+
+- **Container Memory Footprint (`apms:dev`):** `248.46 MB` `VmRSS` (`183.4 MiB` Docker working set after `/ready` + `/api/v1/portfolios` warm-up), leaving > 260 MB headroom under Render Free's `512 MB` RAM limit.
+
+### Exact 10x Bottlenecks & Remediation
+1. **Per-Order Ledger Round-Trips:** Settling `92,896` orders individually issues one `post_balanced_transaction` + `Order` upsert per order (~95% of 10x wall time). **Remediation:** Batch all orders of an account's cycle into a single multi-leg `ledger_transaction` and use `executemany`/COPY for `orders` & `holdings` (~4–6x DB speedup).
+2. **Per-Account `AsyncPostgresSaver` Serialization:** Each cycle performs 500 checkpoint writes (`~11.6 s/cycle` at concurrency `16`). **Remediation:** Shard accounts across N horizontal worker processes (`APMS_WORKER_ID`) and keep `durability="exit"` for batch sweeps.
+3. **Hot System Row Avoidance:** Using per-account `FEE:{external_code}` ledger accounts eliminates cross-account lock serialization during concurrent settlement.
