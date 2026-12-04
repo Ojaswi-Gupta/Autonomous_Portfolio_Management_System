@@ -35,6 +35,9 @@ async def test_end_to_end_api_sse_hitl_and_dashboard_routes(
             r_health = await client.get("/health")
             assert r_health.status_code == 200 and r_health.json()["strict_msgpack"] is True
 
+            r_fav = await client.get("/favicon.ico")
+            assert r_fav.status_code == 204
+
             r_ready = await client.get("/ready")
             assert r_ready.status_code == 200 and r_ready.json()["portfolios_count"] >= 5
 

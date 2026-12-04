@@ -6,7 +6,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 
 from apms import __version__
 from apms.agents import build_portfolio_graph
@@ -74,6 +74,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(approvals_router)
     application.include_router(audit_router)
     application.include_router(ui_router)
+
+    @application.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        """Return empty 204 so browser favicon requests do not log 404 noise."""
+        return Response(status_code=204)
 
     return application
 
