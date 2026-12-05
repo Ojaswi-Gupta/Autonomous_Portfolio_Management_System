@@ -66,15 +66,20 @@ Visit **`http://localhost:8000/`** for the minimalist **React 19 + TypeScript + 
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | `GET` | Operator Dashboard (Fleet AUM, Archetypes, Drift, Compliance Log, HITL Queue, Hash-Chain Verifier) |
+| `/` | `GET` | React 19 Operator Console (Overview, Portfolios, Onboarding, Governance & Run) |
 | `/health` | `GET` | Liveness probe (`status`, `strict_msgpack`, `llm_mode`) |
 | `/ready` | `GET` | Readiness probe verifying PostgreSQL 18 + lifespan-compiled LangGraph workflow |
-| `/api/v1/portfolios` | `GET` | Fleet NAV, archetype breakdown, and 50-account summary list |
+| `/api/v1/overview` | `GET` | Fleet KPIs, `SPY` vs `60/40` benchmark curves, macro regime & governance counts |
+| `/api/v1/compliance/decisions` | `GET` | Filterable SEBI IA / FINRA compliance gate log across all client portfolios |
+| `/api/v1/portfolios` | `GET` | Fleet NAV, archetype breakdown, and active client portfolio summary list |
 | `/api/v1/portfolios/{id}/holdings` | `GET` | Cash ledger balance and all 12 asset holdings |
 | `/api/v1/portfolios/{id}/metrics` | `GET` | Active risk profile bounds, compliance decisions, and recent orders |
+| `/api/v1/portfolios/onboard` | `POST` | Onboard a new client portfolio, mandate, PG18 cash ledger & SHA-256 genesis |
 | `/api/v1/simulations/run` | `POST` | Run deterministic/hybrid simulation (supports `stream=true` SSE events) |
+| `/api/v1/simulations/upload-csv` | `POST` | Ingest custom CSV market prices, validate closes & persist simulation series |
 | `/api/v1/approvals/pending` | `GET` | List PostgreSQL-checkpointed LangGraph `hitl_approval` interrupts |
 | `/api/v1/approvals/{thread_id}/resume` | `POST` | Resume HITL thread via `Command(resume=...)` with atomic PG18 settlement |
+| `/api/v1/approvals/demo-interrupt` | `POST` | Trigger a persistent demo HITL interrupt for operator approval testing |
 | `/api/v1/audit/{account_id}/verify` | `GET` | Walk and verify per-account SHA-256 hash chain |
 
 ---
@@ -90,7 +95,7 @@ Measured against isolated `postgres:18-alpine` containers on Python `3.12.10` (`
 
 - **SLSQP Throughput:** `1,888.7 solves/s` (`1x`) and `2,086.4 solves/s` (`10x`), `0` solver failures.
 - **Container Memory Footprint (`apms:dev`):** `248.46 MB` `VmRSS` (`183.4 MiB` Docker working set vs. `512 MB` Render Free limit).
-- **Test Coverage:** `17/17` Pytest + Hypothesis + PG18 Testcontainers suites passing at `87.74%` statement coverage.
+- **Test Coverage:** `19/19` Pytest + Hypothesis + PG18 Testcontainers suites passing at `88.28%` statement coverage.
 
 ---
 
@@ -107,12 +112,13 @@ Autonomous_Portfolio_Management_System/
 ├── Dockerfile                 # Multi-stage uv:0.13.12 + python:3.12.13-slim-trixie non-root build
 ├── compose.yaml               # Local postgres:18-alpine (/var/lib/postgresql) + eval/web stack
 ├── render.yaml                # Free-tier Render Docker Web Service Blueprint
-├── Makefile                   # make run, make test, make lint, make bench, make check
+├── Makefile                   # make run, make test, make lint, make bench, make verify, make ui-build
 ├── pyproject.toml & uv.lock   # Pinned Python 3.12 dependencies & Ruff/Pytest/Coverage config
 ├── alembic.ini & migrations/  # PG18 schema, deferred balance trigger & 3-layer audit guards
 ├── .github/workflows/ci.yml   # Automated PG18 CI, coverage >=85%, Docker build & governance audit
 ├── benchmarks/                # Reproducible 1x & 10x benchmark harness + results.json
 ├── scripts/                   # check_commit_msg.py & check_md_rules.py
+├── frontend/                  # React 19 + TypeScript + Tailwind v4 SPA source (compiled into src/apms/ui/dist)
 ├── src/apms/                  # Modular APMS Python package (config, db, audit, market, compliance, optimizer, agents, simulation, api, ui)
 ├── tests/                     # Hypothesis property, unit, and PG18 Testcontainers integration suites
 ├── ARCHITECTURE.md            # Deep architecture, SQL/locking spec & scaling profile

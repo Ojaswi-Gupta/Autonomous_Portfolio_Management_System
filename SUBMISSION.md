@@ -2,7 +2,7 @@ Submission Header: Problem 5 – Autonomous Portfolio Management System
 Candidate Name: Ojaswi Gupta
 Institution & Roll Identifier: Vellore Institute of Technology, Amaravati | 23BCE7914
 GitHub Repository Link: https://github.com/Ojaswi-Gupta/Autonomous_Portfolio_Management_System
-Target Commit Hash: 643d7bfda9ccf012551cbb31c103af1ed3268784
+Target Commit Hash: 3e5354c5a82b7c418b238e4de20dfb5f32a8b5bb
 
 ## 1. Problem Definition
 Multi-client wealth platforms must continuously rebalance heterogeneous portfolios across shifting macro regimes without breaching mandates, double-entry parity, or audit traceability. Manual rebalancing reacts too slowly during volatility shocks, whereas unconstrained autonomous agents risk wash-sale violations, excessive turnover, fee-induced drift, or partial commits under concurrency. We solve Problem 5 with an Autonomous Portfolio Management System (APMS) simulating 504 trading days across 50 to 500 concurrent portfolios on PostgreSQL 18, combining deterministic optimization, transactional ledger settlement, and human-in-the-loop (HITL) governance.
