@@ -27,16 +27,16 @@ Both commands:
 
 ---
 
-## 3. Production Cloud Deployment (`Render Free` + `Neon Free PG18`)
+## 3. Offline Containerized Web Console (`docker compose --profile web`)
 
-1. **Provision Neon Free Serverless PostgreSQL 18:**
-   - Copy the **direct** connection string (`postgresql+psycopg://...` without `-pooler`) -> set as `DIRECT_DATABASE_URL`.
-   - Copy the **pooled PgBouncer** connection string (`-pooler` hostname) -> set as `DATABASE_URL`.
-   - `apms.db.session` automatically configures `autocommit=True`, `row_factory=dict_row`, and `prepare_threshold=None` for PgBouncer transaction pooling compatibility.
-2. **Deploy Render Blueprint (`render.yaml`):**
-   - Connect the GitHub repository in Render Blueprints; Render reads `render.yaml` (`plan: free`, `dockerfilePath: ./Dockerfile`, `healthCheckPath: /health`, `preDeployCommand: alembic upgrade head`).
-   - Supply `DATABASE_URL`, `DIRECT_DATABASE_URL`, and optional `GROQ_API_KEY` / `GOOGLE_API_KEY` (leave `LLM_MODE=deterministic` for zero-key offline operation).
-   - Verify live deployment via `curl /health` and `curl /ready`, confirming memory stays inside `512 MB` (`248.46 MB` measured RSS at `MAX_CONCURRENCY=4`).
+1. **Start PostgreSQL 18 + FastAPI/React SPA:**
+   ```bash
+   docker compose --profile web up -d
+   ```
+2. **Verify Runtime Health & Memory:**
+   - Open `http://127.0.0.1:8000/` (SPA Console) and `http://127.0.0.1:8000/docs` (Swagger OpenAPI).
+   - Confirm liveness/readiness via `curl http://127.0.0.1:8000/health` and `curl http://127.0.0.1:8000/ready` (`248.46 MB` measured `VmRSS`, well inside a `512 MB` container budget).
+   - If running behind a transaction-mode pooler, set pooled `DATABASE_URL` (`prepare_threshold=None` configured in `apms.db.session`) alongside direct `DIRECT_DATABASE_URL` for Alembic DDL migrations.
 
 ---
 

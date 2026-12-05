@@ -62,7 +62,7 @@ Start the web dashboard & API (locally or via `docker compose --profile web up -
 uv run uvicorn apms.api.app:app --host 0.0.0.0 --port 8000
 ```
 
-Visit **`http://localhost:8000/`** for the minimalist **React 19 + TypeScript + Tailwind Operator Console** (statically bundled at build time via Vite; zero Node.js runtime layer, keeping `248.46 MB` `VmRSS` well under Render Free's `512 MB` RAM limit) or **`http://localhost:8000/docs`** for Swagger OpenAPI:
+Visit **`http://localhost:8000/`** for the minimalist **React 19 + TypeScript + Tailwind Operator Console** (statically bundled at build time via Vite; zero Node.js runtime layer, keeping `248.46 MB` `VmRSS` well under a `512 MB` container RAM limit) or **`http://localhost:8000/docs`** for Swagger OpenAPI:
 
 | Endpoint | Method | Purpose |
 |---|---|---|
@@ -94,14 +94,8 @@ Measured against isolated `postgres:18-alpine` containers on Python `3.12.10` (`
 | **10x** | `500` | `504` days | `30` | `0.461 ms` | `358.137 s` | `92,896` | `0 / 0 / 0` |
 
 - **SLSQP Throughput:** `1,888.7 solves/s` (`1x`) and `2,086.4 solves/s` (`10x`), `0` solver failures.
-- **Container Memory Footprint (`apms:dev`):** `248.46 MB` `VmRSS` (`183.4 MiB` Docker working set vs. `512 MB` Render Free limit).
+- **Container Memory Footprint (`apms:dev`):** `248.46 MB` `VmRSS` (`183.4 MiB` Docker working set vs. `512 MB` container cap).
 - **Test Coverage:** `19/19` Pytest + Hypothesis + PG18 Testcontainers suites passing at `88.28%` statement coverage.
-
----
-
-## Free-Tier Cloud Deployment (`Render Free` + `Neon Free PG18`)
-
-See [`render.yaml`](render.yaml) and [`RUNBOOK.md`](RUNBOOK.md) for configuring Neon's pooled PgBouncer `DATABASE_URL` (`prepare_threshold=None`) alongside `DIRECT_DATABASE_URL` for Alembic DDL.
 
 ---
 
@@ -111,7 +105,6 @@ See [`render.yaml`](render.yaml) and [`RUNBOOK.md`](RUNBOOK.md) for configuring 
 Autonomous_Portfolio_Management_System/
 ├── Dockerfile                 # Multi-stage uv:0.13.12 + python:3.12.13-slim-trixie non-root build
 ├── compose.yaml               # Local postgres:18-alpine (/var/lib/postgresql) + eval/web stack
-├── render.yaml                # Free-tier Render Docker Web Service Blueprint
 ├── Makefile                   # make run, make test, make lint, make bench, make verify, make ui-build
 ├── pyproject.toml & uv.lock   # Pinned Python 3.12 dependencies & Ruff/Pytest/Coverage config
 ├── alembic.ini & migrations/  # PG18 schema, deferred balance trigger & 3-layer audit guards
@@ -123,7 +116,7 @@ Autonomous_Portfolio_Management_System/
 ├── tests/                     # Hypothesis property, unit, and PG18 Testcontainers integration suites
 ├── ARCHITECTURE.md            # Deep architecture, SQL/locking spec & scaling profile
 ├── COMPLIANCE.md              # SEBI IA + FINRA Rule 2111 / Reg BI rule matrix
-├── RUNBOOK.md                 # Operations, crash recovery, Neon/Render deployment & forensic audit
+├── RUNBOOK.md                 # Operations, crash recovery, containerized web setup & forensic audit
 ├── AI_AUDIT_LOG.md            # Authentic log of AI tools used & real bugs fixed
 └── SUBMISSION.md              # Strict <=800-word technical submission report
 ```

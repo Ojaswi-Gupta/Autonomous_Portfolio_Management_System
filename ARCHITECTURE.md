@@ -59,10 +59,10 @@ APMS describes `audit_events` as **append-only and tamper-evident** (not "tamper
 
 ---
 
-## 5. LangGraph Checkpointer & Neon PgBouncer Compatibility
+## 5. LangGraph Checkpointer & PgBouncer Compatibility
 
 - `LANGGRAPH_STRICT_MSGPACK=true` is enforced at startup (`apms.config.Settings` and `apms.db.session.init_checkpointer`).
-- `psycopg_pool.AsyncConnectionPool` configures `autocommit=True`, `row_factory=dict_row`, and `prepare_threshold=None` so `AsyncPostgresSaver(pool)` operates reliably behind Neon's transaction-mode PgBouncer without prepared-statement collisions.
+- `psycopg_pool.AsyncConnectionPool` configures `autocommit=True`, `row_factory=dict_row`, and `prepare_threshold=None` so `AsyncPostgresSaver(pool)` operates reliably behind transaction-mode PgBouncer without prepared-statement collisions.
 - Alembic migrations read `DIRECT_DATABASE_URL` (non-pooled direct endpoint) while runtime queries and checkpointer pools use `DATABASE_URL`.
 
 ---
@@ -115,7 +115,7 @@ Measured against isolated `postgres:18-alpine` containers (`benchmarks/results.j
 | **1x** | `50` | `504` | `30` | `1,888.7` | `0.507 ms` | `33.291 s` | `9,314` | `0 / 0 / 0` |
 | **10x** | `500` | `504` | `30` | `2,086.4` | `0.461 ms` | `358.137 s` | `92,896` | `0 / 0 / 0` |
 
-- **Container Memory Footprint (`apms:dev`):** `248.46 MB` `VmRSS` (`183.4 MiB` Docker working set after `/ready` + `/api/v1/portfolios` warm-up), leaving > 260 MB headroom under Render Free's `512 MB` RAM limit.
+- **Container Memory Footprint (`apms:dev`):** `248.46 MB` `VmRSS` (`183.4 MiB` Docker working set after `/ready` + `/api/v1/portfolios` warm-up), leaving > 260 MB headroom under a `512 MB` container RAM limit.
 
 ### Exact 10x Bottlenecks & Remediation
 1. **Per-Order Ledger Round-Trips:** Settling `92,896` orders individually issues one `post_balanced_transaction` + `Order` upsert per order (~95% of 10x wall time). **Remediation:** Batch all orders of an account's cycle into a single multi-leg `ledger_transaction` and use `executemany`/COPY for `orders` & `holdings` (~4–6x DB speedup).
