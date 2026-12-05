@@ -142,6 +142,115 @@ async def _get_or_create_system_account(
     return acct
 
 
+async def onboard_client_from_spec(
+    session: AsyncSession,
+    spec: GeneratedClientSpec,
+    *,
+    equity_acct_id: int | None = None,
+    actor: str = "apms.compliance.profiles",
+) -> tuple[Client, Portfolio, RiskProfile]:
+    """Create a client, versioned risk profile, cash ledger, portfolio, and genesis audit event."""
+    if equity_acct_id is None:
+        equity_acct = await _get_or_create_system_account(
+            session,
+            account_code="SYSTEM:EQUITY_CAPITAL",
+            account_type="EQUITY",
+            allow_overdraft=True,
+        )
+        await _get_or_create_system_account(
+            session,
+            account_code="SYSTEM:FEE_CLEARING",
+            account_type="FEE",
+            allow_overdraft=True,
+        )
+        equity_acct_id = equity_acct.id
+
+    client = Client(
+        external_code=spec.external_code,
+        name=spec.name,
+        archetype=spec.archetype.value,
+        aum_initial=spec.aum_initial,
+        consent_signed=True,
+        consent_signed_at=spec.assessed_at,
+        advisory_agreement_signed=True,
+        restricted_tickers=list(spec.restricted_tickers),
+        status="ACTIVE",
+    )
+    session.add(client)
+    await session.flush()
+
+    profile = RiskProfile(
+        client_id=client.id,
+        version=1,
+        risk_aversion=quantize_decimal(spec.risk_aversion),
+        max_equity=quantize_decimal(spec.max_equity),
+        min_cash=quantize_decimal(spec.min_cash),
+        max_single=quantize_decimal(spec.max_single),
+        allow_hy=spec.allow_hy,
+        esg_only=spec.esg_only,
+        max_fi_duration=quantize_decimal(spec.max_fi_duration),
+        max_drawdown=quantize_decimal(spec.max_drawdown),
+        assessed_at=spec.assessed_at,
+        expires_at=spec.expires_at,
+        is_active=True,
+    )
+    session.add(profile)
+
+    portfolio = Portfolio(
+        client_id=client.id,
+        nav=spec.aum_initial,
+        peak_nav=spec.aum_initial,
+        current_drawdown=Decimal("0.00000000"),
+        annualized_turnover=Decimal("0.00000000"),
+        cumulative_cost_ratio=Decimal("0.00000000"),
+        status="ACTIVE",
+    )
+    session.add(portfolio)
+    await session.flush()
+
+    cash_acct = LedgerAccount(
+        portfolio_id=portfolio.id,
+        account_code=f"CASH:{spec.external_code}",
+        account_type="CASH",
+        currency="USD",
+        balance=Decimal("0.00000000"),
+        allow_overdraft=False,
+    )
+    session.add(cash_acct)
+    await session.flush()
+    portfolio.cash_ledger_account_id = cash_acct.id
+
+    await post_balanced_transaction(
+        session,
+        source="client_seed",
+        idempotency_key=f"seed:fund:{spec.external_code}",
+        description=f"Initial funding for {spec.external_code}",
+        postings=[
+            PostingSpec(equity_acct_id, "CREDIT", spec.aum_initial),
+            PostingSpec(cash_acct.id, "DEBIT", spec.aum_initial),
+        ],
+    )
+
+    await append_audit_event(
+        session,
+        account_chain_key=spec.external_code,
+        event_type="CLIENT_ONBOARDED",
+        actor=actor,
+        payload={
+            "external_code": spec.external_code,
+            "archetype": spec.archetype.value,
+            "aum_initial": spec.aum_initial,
+            "max_equity": quantize_decimal(spec.max_equity),
+            "min_cash": quantize_decimal(spec.min_cash),
+            "max_fi_duration": quantize_decimal(spec.max_fi_duration),
+            "esg_only": spec.esg_only,
+            "restricted_tickers": list(spec.restricted_tickers),
+        },
+        created_at=spec.assessed_at,
+    )
+    return client, portfolio, profile
+
+
 async def seed_client_accounts(
     session: AsyncSession,
     *,
@@ -173,89 +282,11 @@ async def seed_client_accounts(
     for spec in specs:
         if spec.external_code in existing_codes:
             continue
-
-        client = Client(
-            external_code=spec.external_code,
-            name=spec.name,
-            archetype=spec.archetype.value,
-            aum_initial=spec.aum_initial,
-            consent_signed=True,
-            consent_signed_at=spec.assessed_at,
-            advisory_agreement_signed=True,
-            restricted_tickers=list(spec.restricted_tickers),
-            status="ACTIVE",
-        )
-        session.add(client)
-        await session.flush()
-
-        profile = RiskProfile(
-            client_id=client.id,
-            version=1,
-            risk_aversion=quantize_decimal(spec.risk_aversion),
-            max_equity=quantize_decimal(spec.max_equity),
-            min_cash=quantize_decimal(spec.min_cash),
-            max_single=quantize_decimal(spec.max_single),
-            allow_hy=spec.allow_hy,
-            esg_only=spec.esg_only,
-            max_fi_duration=quantize_decimal(spec.max_fi_duration),
-            max_drawdown=quantize_decimal(spec.max_drawdown),
-            assessed_at=spec.assessed_at,
-            expires_at=spec.expires_at,
-            is_active=True,
-        )
-        session.add(profile)
-
-        portfolio = Portfolio(
-            client_id=client.id,
-            nav=spec.aum_initial,
-            peak_nav=spec.aum_initial,
-            current_drawdown=Decimal("0.00000000"),
-            annualized_turnover=Decimal("0.00000000"),
-            cumulative_cost_ratio=Decimal("0.00000000"),
-            status="ACTIVE",
-        )
-        session.add(portfolio)
-        await session.flush()
-
-        cash_acct = LedgerAccount(
-            portfolio_id=portfolio.id,
-            account_code=f"CASH:{spec.external_code}",
-            account_type="CASH",
-            currency="USD",
-            balance=Decimal("0.00000000"),
-            allow_overdraft=False,
-        )
-        session.add(cash_acct)
-        await session.flush()
-        portfolio.cash_ledger_account_id = cash_acct.id
-
-        await post_balanced_transaction(
+        await onboard_client_from_spec(
             session,
-            source="client_seed",
-            idempotency_key=f"seed:fund:{spec.external_code}",
-            description=f"Initial funding for {spec.external_code}",
-            postings=[
-                PostingSpec(equity_acct.id, "CREDIT", spec.aum_initial),
-                PostingSpec(cash_acct.id, "DEBIT", spec.aum_initial),
-            ],
-        )
-
-        await append_audit_event(
-            session,
-            account_chain_key=spec.external_code,
-            event_type="CLIENT_ONBOARDED",
+            spec,
+            equity_acct_id=equity_acct.id,
             actor="apms.compliance.profiles",
-            payload={
-                "external_code": spec.external_code,
-                "archetype": spec.archetype.value,
-                "aum_initial": spec.aum_initial,
-                "max_equity": quantize_decimal(spec.max_equity),
-                "min_cash": quantize_decimal(spec.min_cash),
-                "max_fi_duration": quantize_decimal(spec.max_fi_duration),
-                "esg_only": spec.esg_only,
-                "restricted_tickers": list(spec.restricted_tickers),
-            },
-            created_at=spec.assessed_at,
         )
         created_count += 1
 

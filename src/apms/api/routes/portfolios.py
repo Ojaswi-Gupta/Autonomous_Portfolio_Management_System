@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apms.api.deps import DbSession
 from apms.api.schemas import (
     ArchetypeAggregate,
+    ClientOnboardRequest,
+    ClientOnboardResponse,
     ComplianceDecisionItem,
     HoldingItem,
     OrderSummaryItem,
@@ -18,6 +22,9 @@ from apms.api.schemas import (
     PortfolioSummary,
     RiskProfileSnapshot,
 )
+from apms.compliance.profiles import GeneratedClientSpec, onboard_client_from_spec
+from apms.compliance.risk_profile import ARCHETYPE_BASELINES, ClientArchetype
+from apms.db.ledger import quantize_decimal
 from apms.db.models import (
     Client,
     ComplianceDecision,
@@ -27,6 +34,7 @@ from apms.db.models import (
     Portfolio,
     RiskProfile,
 )
+from apms.market.universe import ASSET_CODES
 
 router = APIRouter(prefix="/api/v1/portfolios", tags=["portfolios"])
 
@@ -214,4 +222,82 @@ async def get_portfolio_metrics(
             )
             for o in orders
         ],
+    )
+
+
+@router.post(
+    "/onboard",
+    response_model=ClientOnboardResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def onboard_real_client(
+    body: ClientOnboardRequest,
+    session: DbSession,
+) -> ClientOnboardResponse:
+    """Onboard a custom client portfolio, mandate, cash ledger, and audit chain."""
+    code = body.external_code.strip().upper()
+    existing = await session.scalar(select(Client.id).where(Client.external_code == code))
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Client code {code!r} already exists.",
+        )
+
+    restricted = tuple(t.strip().upper() for t in body.restricted_tickers if t.strip())
+    unknown = [t for t in restricted if t not in ASSET_CODES]
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unknown asset ticker(s) in restricted_tickers: {unknown}",
+        )
+
+    archetype = ClientArchetype(body.archetype)
+    base = ARCHETYPE_BASELINES[archetype]
+    now_dt = datetime.now(UTC)
+    aum_dec = quantize_decimal(body.initial_aum)
+    spec = GeneratedClientSpec(
+        external_code=code,
+        name=body.name.strip(),
+        archetype=archetype,
+        aum_initial=aum_dec,
+        risk_aversion=base.risk_aversion,
+        max_equity=body.max_equity if body.max_equity is not None else base.max_equity,
+        min_cash=body.min_cash if body.min_cash is not None else base.min_cash,
+        max_single=body.max_single if body.max_single is not None else base.max_single,
+        allow_hy=base.allow_hy,
+        esg_only=body.esg_only if body.esg_only is not None else base.esg_only,
+        max_fi_duration=(
+            body.max_fi_duration
+            if body.max_fi_duration is not None
+            else base.max_fi_duration
+        ),
+        max_drawdown=body.max_drawdown if body.max_drawdown is not None else base.max_drawdown,
+        restricted_tickers=restricted,
+        assessed_at=now_dt,
+        expires_at=now_dt + timedelta(days=365),
+    )
+
+    client, portfolio, profile = await onboard_client_from_spec(
+        session,
+        spec,
+        actor="apms.api.portfolios.onboard",
+    )
+    await session.commit()
+
+    return ClientOnboardResponse(
+        portfolio=_to_portfolio_summary(client, portfolio),
+        risk_profile=RiskProfileSnapshot(
+            version=profile.version,
+            risk_aversion=float(profile.risk_aversion),
+            max_equity=float(profile.max_equity),
+            min_cash=float(profile.min_cash),
+            max_single=float(profile.max_single),
+            allow_hy=bool(profile.allow_hy),
+            esg_only=bool(profile.esg_only),
+            max_fi_duration=float(profile.max_fi_duration),
+            max_drawdown=float(profile.max_drawdown),
+            assessed_at=profile.assessed_at,
+            expires_at=profile.expires_at,
+        ),
+        cash_balance=float(aum_dec),
     )

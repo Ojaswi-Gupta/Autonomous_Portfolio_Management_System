@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from apms.api.deps import AppSettings
-from apms.api.schemas import SimulationRunRequest, SimulationRunResponse
+from apms.api.schemas import (
+    MarketCsvUploadRequest,
+    MarketCsvUploadResponse,
+    SimulationRunRequest,
+    SimulationRunResponse,
+)
+from apms.market.scenarios import InvalidMarketDataError
+from apms.market.synthetic import load_prices_from_csv
 from apms.simulation import run_simulation
 
 router = APIRouter(prefix="/api/v1/simulations", tags=["simulations"])
@@ -86,4 +95,35 @@ async def trigger_simulation(
         event_stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/upload-csv", response_model=MarketCsvUploadResponse)
+async def upload_market_csv(body: MarketCsvUploadRequest) -> MarketCsvUploadResponse:
+    """Validate and save a custom CSV market dataset for real-data simulations."""
+    safe_stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(body.filename).name)
+    if not safe_stem.lower().endswith(".csv"):
+        safe_stem = f"{safe_stem}.csv"
+    upload_dir = Path("data") / "uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    target_path = upload_dir / safe_stem
+    target_path.write_text(body.csv_content, encoding="utf-8")
+
+    try:
+        df = load_prices_from_csv(target_path)
+    except (InvalidMarketDataError, ValueError, KeyError) as exc:
+        target_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Invalid CSV market dataset: {exc}",
+        ) from exc
+
+    dates = sorted(d.isoformat() for d in df["trade_date"].dropna().unique())
+    assets = sorted(str(a) for a in df["asset_code"].unique())
+    return MarketCsvUploadResponse(
+        csv_path=str(target_path),
+        trading_days=int(df["trading_day"].max()),
+        assets_loaded=assets,
+        start_date=dates[0] if dates else "",
+        end_date=dates[-1] if dates else "",
     )

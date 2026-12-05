@@ -14,6 +14,7 @@ from apms.api.routes import (
     approvals_router,
     audit_router,
     health_router,
+    overview_router,
     portfolios_router,
     simulations_router,
 )
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     application.include_router(health_router)
+    application.include_router(overview_router)
     application.include_router(portfolios_router)
     application.include_router(simulations_router)
     application.include_router(approvals_router)

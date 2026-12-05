@@ -12,7 +12,9 @@ __pycache__
 htmlcov
 tests
 benchmarks
-data
+data/*
+!data/*.csv.gz
+frontend/node_modules
 *.md
 !README.md
 .DS_Store

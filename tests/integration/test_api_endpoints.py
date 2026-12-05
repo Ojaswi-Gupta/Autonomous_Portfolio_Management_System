@@ -151,3 +151,76 @@ async def test_custom_csv_market_source_and_day_clamping(
     assert summary.compliance_breaches == 0
     assert summary.unbalanced_tx == 0
     assert summary.broken_audit_chains == 0
+
+
+async def test_overview_onboarding_and_csv_upload_endpoints(
+    test_settings: Settings,
+) -> None:
+    """Exercise Phase 1 overview, compliance log, client onboarding, and CSV upload APIs."""
+    app = create_app(test_settings)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            r_ov = await client.get("/api/v1/overview")
+            assert r_ov.status_code == 200
+            ov = r_ov.json()
+            assert ov["compliance_breaches"] == 0
+            assert ov["unbalanced_tx"] == 0
+            assert len(ov["benchmark_series"]) > 0
+
+            r_comp = await client.get("/api/v1/compliance/decisions?verdict=PASS&limit=10")
+            assert r_comp.status_code == 200
+            assert isinstance(r_comp.json()["decisions"], list)
+
+            onboard_payload = {
+                "external_code": "REAL_INST_01",
+                "name": "Apex Endowment Fund",
+                "archetype": "ESG_INSTITUTIONAL",
+                "initial_aum": 3500000.0,
+                "restricted_tickers": ["GOLD"],
+            }
+            r_onb = await client.post("/api/v1/portfolios/onboard", json=onboard_payload)
+            assert r_onb.status_code == 201
+            onb = r_onb.json()
+            assert onb["portfolio"]["external_code"] == "REAL_INST_01"
+            assert onb["cash_balance"] == 3500000.0
+
+            r_dup = await client.post("/api/v1/portfolios/onboard", json=onboard_payload)
+            assert r_dup.status_code == 409
+
+            r_bad_tick = await client.post(
+                "/api/v1/portfolios/onboard",
+                json={
+                    "external_code": "REAL_INST_02",
+                    "name": "Bad Ticker Client",
+                    "archetype": "MODERATE",
+                    "initial_aum": 500000.0,
+                    "restricted_tickers": ["INVALID_CODE"],
+                },
+            )
+            assert r_bad_tick.status_code == 422
+
+            r_chain = await client.get("/api/v1/audit/REAL_INST_01/verify")
+            assert r_chain.status_code == 200 and r_chain.json()["intact"] is True
+
+            synth = generate_synthetic_market(seed=11, days=22, inject_shocks=False)
+            csv_text = synth.pivot(
+                index="trade_date", columns="asset_code", values="close_price"
+            ).to_csv()
+            r_up = await client.post(
+                "/api/v1/simulations/upload-csv",
+                json={"csv_content": csv_text, "filename": "pytest_upload.csv"},
+            )
+            assert r_up.status_code == 200
+            up_data = r_up.json()
+            assert up_data["trading_days"] == 22
+            Path(up_data["csv_path"]).unlink(missing_ok=True)
+
+            r_bad_csv = await client.post(
+                "/api/v1/simulations/upload-csv",
+                json={
+                    "csv_content": "trade_date,UNKNOWN_COL\n2024-01-02,10\n",
+                    "filename": "b.csv",
+                },
+            )
+            assert r_bad_csv.status_code == 422

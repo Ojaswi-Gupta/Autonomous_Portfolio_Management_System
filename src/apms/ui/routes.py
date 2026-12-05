@@ -9,7 +9,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apms.api.deps import CompiledGraph, DbSession
@@ -18,15 +18,15 @@ from apms.api.routes.approvals import (
     resume_hitl_thread,
     trigger_demo_hitl_interrupt,
 )
+from apms.api.routes.overview import fetch_fleet_overview_stats
 from apms.api.schemas import ApprovalResumeRequest
-from apms.audit.verifier import verify_account_chain, verify_all_accounts
+from apms.audit.verifier import verify_account_chain
 from apms.db.models import (
     AuditEvent,
     Client,
     ComplianceDecision,
     Holding,
     LedgerAccount,
-    Order,
     Portfolio,
     RiskProfile,
 )
@@ -68,60 +68,7 @@ async def _load_dashboard_context(
         for c, p in rows
     ]
 
-    all_rows = (
-        await session.execute(
-            select(Client.archetype, Portfolio.nav, Portfolio.current_drawdown)
-            .join(Portfolio, Portfolio.client_id == Client.id)
-        )
-    ).all()
-
-    arch_stats: dict[str, dict[str, Any]] = {}
-    fleet_nav = 0.0
-    for arch, nav_val, dd_val in all_rows:
-        n_f = float(nav_val)
-        d_f = float(dd_val)
-        fleet_nav += n_f
-        bucket = arch_stats.setdefault(
-            arch, {"archetype": arch, "accounts": 0, "total_nav": 0.0, "max_dd": 0.0}
-        )
-        bucket["accounts"] += 1
-        bucket["total_nav"] += n_f
-        bucket["max_dd"] = max(bucket["max_dd"], d_f)
-
-    archetype_list = [arch_stats[k] for k in sorted(arch_stats.keys())]
-
-    orders_count = int((await session.execute(select(func.count(Order.id)))).scalar_one())
-    unbalanced_res = await session.execute(
-        text(
-            """
-            SELECT COUNT(*) FROM (
-                SELECT transaction_id FROM ledger_postings
-                GROUP BY transaction_id
-                HAVING SUM(CASE WHEN side='DEBIT' THEN amount ELSE 0 END)
-                    <> SUM(CASE WHEN side='CREDIT' THEN amount ELSE 0 END)
-            ) t
-            """
-        )
-    )
-    unbalanced_tx = int(unbalanced_res.scalar_one())
-    breach_res = await session.execute(
-        text(
-            """
-            SELECT COUNT(*) FROM orders o
-            WHERE o.status = 'FILLED'
-              AND NOT EXISTS (
-                  SELECT 1 FROM compliance_decisions cd
-                  WHERE cd.portfolio_id = o.portfolio_id
-                    AND cd.cycle_id = o.cycle_id
-                    AND cd.verdict = 'PASS'
-              )
-            """
-        )
-    )
-    compliance_breaches = int(breach_res.scalar_one())
-
-    chains = await verify_all_accounts(session)
-    intact_chains = sum(1 for c in chains if c.intact)
+    stats = await fetch_fleet_overview_stats(session, graph)
 
     decisions_rows = (
         await session.execute(
@@ -144,21 +91,20 @@ async def _load_dashboard_context(
         for d, ext_code in decisions_rows
     ]
 
-    pending_approvals = await list_pending_approvals_from_db(session, graph)
     account_codes = [p["external_code"] for p in portfolios] or ["ACCT_0001"]
 
     return {
-        "fleet_nav": fleet_nav,
-        "total_accounts": len(all_rows),
-        "orders_count": orders_count,
-        "compliance_breaches": compliance_breaches,
-        "unbalanced_tx": unbalanced_tx,
-        "intact_chains": intact_chains,
-        "total_chains": len(chains),
-        "archetype_list": archetype_list,
+        "fleet_nav": stats["fleet_nav"],
+        "total_accounts": stats["total_accounts"],
+        "orders_count": stats["orders_count"],
+        "compliance_breaches": stats["compliance_breaches"],
+        "unbalanced_tx": stats["unbalanced_tx"],
+        "intact_chains": stats["intact_chains"],
+        "total_chains": stats["total_chains"],
+        "archetype_list": stats["archetype_list"],
         "portfolios": portfolios,
         "recent_decisions": recent_decisions,
-        "pending_approvals": pending_approvals,
+        "pending_approvals": stats["pending_approvals"],
         "account_codes": account_codes,
         "selected_archetype": archetype or "ALL",
     }

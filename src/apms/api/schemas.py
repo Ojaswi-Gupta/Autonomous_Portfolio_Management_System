@@ -207,3 +207,85 @@ class AuditVerifyResponse(BaseModel):
     failures: list[AuditFailureItem]
     recent_events: list[AuditEventItem]
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class BenchmarkPoint(BaseModel):
+    day: int
+    trade_date: str
+    spy_norm: float
+    balanced_norm: float
+
+
+class OverviewArchetypeItem(BaseModel):
+    archetype: str
+    accounts: int
+    total_nav: float
+    max_dd: float
+
+
+class OverviewResponse(BaseModel):
+    fleet_nav: float
+    total_accounts: int
+    orders_count: int
+    compliance_breaches: int
+    unbalanced_tx: int
+    intact_chains: int
+    total_chains: int
+    pending_approvals_count: int
+    market_source: str
+    trading_days: int
+    archetypes: list[OverviewArchetypeItem]
+    benchmark_series: list[BenchmarkPoint]
+
+
+class FleetComplianceDecisionItem(BaseModel):
+    id: int
+    external_code: str
+    verdict: str
+    rule_ids: list[str]
+    policy_version: str
+    reason: str
+    created_at: datetime
+
+
+class ComplianceLogResponse(BaseModel):
+    decisions: list[FleetComplianceDecisionItem]
+
+
+class ClientOnboardRequest(BaseModel):
+    external_code: str = Field(min_length=3, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=2, max_length=120)
+    archetype: Literal[
+        "CONSERVATIVE",
+        "MODERATE",
+        "GROWTH",
+        "AGGRESSIVE",
+        "ESG_INSTITUTIONAL",
+    ]
+    initial_aum: float = Field(gt=0, le=500_000_000)
+    restricted_tickers: list[str] = Field(default_factory=list)
+    max_equity: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_cash: float | None = Field(default=None, ge=0.0, le=0.5)
+    max_single: float | None = Field(default=None, ge=0.05, le=0.5)
+    esg_only: bool | None = None
+    max_fi_duration: float | None = Field(default=None, ge=0.5, le=15.0)
+    max_drawdown: float | None = Field(default=None, ge=0.02, le=0.6)
+
+
+class ClientOnboardResponse(BaseModel):
+    portfolio: PortfolioSummary
+    risk_profile: RiskProfileSnapshot
+    cash_balance: float
+
+
+class MarketCsvUploadRequest(BaseModel):
+    csv_content: str = Field(min_length=10, max_length=4_000_000)
+    filename: str = Field(default="uploaded_prices.csv", min_length=5, max_length=80)
+
+
+class MarketCsvUploadResponse(BaseModel):
+    csv_path: str
+    trading_days: int
+    assets_loaded: list[str]
+    start_date: str
+    end_date: str
