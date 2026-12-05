@@ -22,7 +22,14 @@ htmlcov/
 GEMINI.md
 .DS_Store
 
-# Cached market data & local DB data
+# Frontend dependencies (compiled SPA bundle under src/apms/ui/dist is tracked)
+frontend/node_modules/
+!src/apms/ui/dist/
+
+# Cached market data & local DB data (keep only canonical 504-day real ETF snapshot tracked)
 data/*.parquet
+data/*.csv.gz
+data/uploads/
+!data/yfinance_2024-01-02_2026-03-18.csv.gz
 *.db
 *.sqlite3
