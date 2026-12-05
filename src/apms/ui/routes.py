@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +31,9 @@ from apms.db.models import (
     RiskProfile,
 )
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+UI_DIR = Path(__file__).resolve().parent
+TEMPLATES_DIR = UI_DIR / "templates"
+SPA_INDEX = UI_DIR / "dist" / "index.html"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 router = APIRouter(tags=["ui"])
@@ -110,14 +112,16 @@ async def _load_dashboard_context(
     }
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/", response_model=None)
 async def operator_dashboard(
     request: Request,
     session: DbSession,
     graph: CompiledGraph,
     archetype: Annotated[str, Query()] = "ALL",
-) -> HTMLResponse:
-    """Render the full Jinja2 + HTMX + Chart.js operator dashboard."""
+) -> Response:
+    """Serve the compiled React TypeScript SPA at /, falling back to Jinja2 if unbuilt."""
+    if SPA_INDEX.is_file():
+        return FileResponse(SPA_INDEX, media_type="text/html")
     ctx = await _load_dashboard_context(session, graph, archetype=archetype)
     return templates.TemplateResponse(request, "dashboard.html", ctx)
 

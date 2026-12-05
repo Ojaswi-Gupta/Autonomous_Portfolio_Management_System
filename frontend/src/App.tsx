@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import { GovernanceView } from "./components/GovernanceView";
 import { HeaderNav, type ActiveTab } from "./components/HeaderNav";
 import { HomeView } from "./components/HomeView";
 import { OverviewView } from "./components/OverviewView";
 import { PortfoliosView } from "./components/PortfoliosView";
+import { ToastBanner, type ToastMessage, type ToastTone } from "./components/ToastBanner";
 import type { OverviewResponse, PortfolioSummary } from "./types/api";
 
 export default function App() {
@@ -14,13 +15,33 @@ export default function App() {
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [portfolios, setPortfolios] = useState<PortfolioSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const nextToastId = useRef(1);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
   }, [isDark]);
 
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (tone: ToastTone, title: string, detail?: string) => {
+      const id = nextToastId.current++;
+      setToasts((prev) => [...prev.slice(-2), { id, tone, title, detail }]);
+      window.setTimeout(() => {
+        dismissToast(id);
+      }, 6000);
+    },
+    [dismissToast],
+  );
+
   const refreshAll = useCallback(async () => {
+    setRefreshing(true);
     try {
       setApiError(null);
       const [readyRes, ovRes, portRes] = await Promise.all([
@@ -31,11 +52,19 @@ export default function App() {
       setReadyStatus(readyRes.status);
       setOverview(ovRes);
       setPortfolios(portRes.portfolios);
+      setLastSyncedAt(
+        new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      );
     } catch (err) {
       setReadyStatus("degraded");
       setApiError(err instanceof Error ? err.message : "Backend API unavailable");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -49,6 +78,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text-primary)]">
+      <ToastBanner toasts={toasts} onDismiss={dismissToast} />
+
       <HeaderNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -57,6 +88,9 @@ export default function App() {
         readyStatus={readyStatus}
         marketSource={overview?.market_source ?? "none"}
         pendingCount={overview?.pending_approvals_count ?? 0}
+        refreshing={refreshing}
+        lastSyncedAt={lastSyncedAt}
+        onRefresh={refreshAll}
       />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -82,6 +116,7 @@ export default function App() {
           <PortfoliosView
             portfolios={portfolios}
             onClientOnboarded={handleClientOnboarded}
+            onNotify={pushToast}
           />
         )}
 
@@ -89,6 +124,7 @@ export default function App() {
           <GovernanceView
             accountCodes={portfolios.map((p) => p.external_code)}
             onStateMutated={refreshAll}
+            onNotify={pushToast}
           />
         )}
       </main>

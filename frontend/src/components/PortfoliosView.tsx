@@ -1,5 +1,5 @@
 import { Plus, Search, Sparkles, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type {
   ArchetypeCode,
@@ -10,21 +10,30 @@ import type {
 } from "../types/api";
 import {
   ALL_ASSETS,
+  ARCHETYPE_DEFAULTS,
   ARCHETYPE_LABELS,
   formatCurrencyFull,
   formatPct,
 } from "../utils/format";
+import type { ToastTone } from "./ToastBanner";
 import { Tooltip } from "./Tooltip";
 
 interface PortfoliosViewProps {
   portfolios: PortfolioSummary[];
   onClientOnboarded: (newPortfolioId: number) => Promise<void>;
+  onNotify: (tone: ToastTone, title: string, detail?: string) => void;
 }
 
-export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosViewProps) {
+export function PortfoliosView({
+  portfolios,
+  onClientOnboarded,
+  onNotify,
+}: PortfoliosViewProps) {
   const [search, setSearch] = useState("");
   const [archetypeFilter, setArchetypeFilter] = useState<string>("ALL");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const rowRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const [holdingsData, setHoldingsData] = useState<PortfolioHoldingsResponse | null>(null);
   const [metricsData, setMetricsData] = useState<PortfolioMetricsResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -94,6 +103,25 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
     setFormError(null);
   };
 
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    if (highlightedId === null) return;
+    const el = rowRefs.current[highlightedId];
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    const timer = window.setTimeout(() => setHighlightedId(null), 15000);
+    return () => window.clearTimeout(timer);
+  }, [highlightedId, portfolios]);
+
   const toggleTicker = (ticker: string) => {
     setRestricted((prev) =>
       prev.includes(ticker) ? prev.filter((t) => t !== ticker) : [...prev, ticker],
@@ -103,14 +131,26 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
   const handleOnboardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    const trimmedCode = code.trim().toUpperCase();
+    const trimmedName = name.trim();
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(trimmedCode)) {
+      setFormError(
+        "Account Code must be 3–32 characters using only letters, numbers, underscores, or hyphens.",
+      );
+      return;
+    }
+    if (trimmedName.length < 2) {
+      setFormError("Client Name must be at least 2 characters.");
+      return;
+    }
     const parsedAum = Number(aum);
     if (!Number.isFinite(parsedAum) || parsedAum <= 0) {
       setFormError("Initial AUM must be greater than zero.");
       return;
     }
     const payload: ClientOnboardRequest = {
-      external_code: code.trim().toUpperCase(),
-      name: name.trim(),
+      external_code: trimmedCode,
+      name: trimmedName,
       archetype,
       initial_aum: parsedAum,
       restricted_tickers: restricted,
@@ -122,10 +162,20 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
       setCode("");
       setName("");
       setRestricted([]);
+      setSearch("");
+      setArchetypeFilter("ALL");
       await onClientOnboarded(created.portfolio.id);
       setSelectedId(created.portfolio.id);
+      setHighlightedId(created.portfolio.id);
+      onNotify(
+        "success",
+        `Client ${created.portfolio.external_code} onboarded`,
+        `${created.portfolio.name} funded with ${formatCurrencyFull(created.cash_balance)} + SHA-256 genesis event.`,
+      );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Failed to onboard client");
+      const msg = err instanceof Error ? err.message : "Failed to onboard client";
+      setFormError(msg);
+      onNotify("error", "Client onboarding failed", msg);
     } finally {
       setSubmitting(false);
     }
@@ -180,20 +230,31 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
           <div className="max-h-[580px] overflow-y-auto divide-y divide-[var(--border)]">
             {filtered.map((p) => {
               const selected = p.id === selectedId;
+              const isNew = p.id === highlightedId;
               return (
                 <button
                   key={p.id}
+                  ref={(el) => {
+                    rowRefs.current[p.id] = el;
+                  }}
                   type="button"
                   onClick={() => setSelectedId(p.id)}
                   className={`flex w-full items-center justify-between px-4 py-3 text-left transition ${
-                    selected
-                      ? "bg-[var(--surface-subtle)]"
-                      : "hover:bg-[var(--surface-subtle)]/60"
+                    isNew
+                      ? "bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/60"
+                      : selected
+                        ? "bg-[var(--surface-subtle)]"
+                        : "hover:bg-[var(--surface-subtle)]/60"
                   }`}
                 >
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold">
                       <span className="font-mono">{p.external_code}</span>
+                      {isNew && (
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-emerald-500">
+                          NEW
+                        </span>
+                      )}
                       <span className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--text-muted)]">
                         {p.archetype}
                       </span>
@@ -210,8 +271,20 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
               );
             })}
             {filtered.length === 0 && (
-              <div className="p-6 text-center text-xs text-[var(--text-muted)]">
-                No portfolios match your filter.
+              <div className="space-y-2 p-6 text-center text-xs text-[var(--text-muted)]">
+                <div>No portfolios match your filter.</div>
+                {(search || archetypeFilter !== "ALL") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setArchetypeFilter("ALL");
+                    }}
+                    className="font-medium text-[var(--text-primary)] underline"
+                  >
+                    Clear filters
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -235,6 +308,11 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
                     <h2 className="font-mono text-base font-semibold">
                       {holdingsData.portfolio.external_code}
                     </h2>
+                    {holdingsData.portfolio.id === highlightedId && (
+                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
+                        NEWLY ONBOARDED
+                      </span>
+                    )}
                     <span className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
                       {holdingsData.portfolio.archetype}
                     </span>
@@ -418,8 +496,14 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
       </div>
 
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
-          <div className="h-full w-full max-w-md overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl">
+        <div
+          onClick={() => setDrawerOpen(false)}
+          className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="h-full w-full max-w-md overflow-y-auto border-l border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl"
+          >
             <div className="mb-5 flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div>
                 <h3 className="text-sm font-semibold">Onboard Client Mandate</h3>
@@ -459,7 +543,7 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
                   required
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  placeholder="e.g. ACCT_INST_01"
+                  placeholder="e.g. ACCT_INST_01 (3–32 chars)"
                   className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 font-mono focus:outline-none"
                 />
               </div>
@@ -501,6 +585,23 @@ export function PortfoliosView({ portfolios, onClientOnboarded }: PortfoliosView
                     onChange={(e) => setAum(e.target.value)}
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 tabular-nums focus:outline-none"
                   />
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
+                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                  Inherited {archetype} Mandate Defaults
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+                  <span>Max Equity: {ARCHETYPE_DEFAULTS[archetype].maxEquity}</span>
+                  <span>Min Cash: {ARCHETYPE_DEFAULTS[archetype].minCash}</span>
+                  <span>Max Single: {ARCHETYPE_DEFAULTS[archetype].maxSingle}</span>
+                  <span>Max DD: {ARCHETYPE_DEFAULTS[archetype].maxDrawdown}</span>
+                  <span>Max Dur: {ARCHETYPE_DEFAULTS[archetype].maxFiDuration}</span>
+                  <span>
+                    {ARCHETYPE_DEFAULTS[archetype].esgLabel} ·{" "}
+                    {ARCHETYPE_DEFAULTS[archetype].hyLabel}
+                  </span>
                 </div>
               </div>
 

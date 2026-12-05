@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -99,9 +100,14 @@ async def test_end_to_end_api_sse_hitl_and_dashboard_routes(
                         assert data["unbalanced_tx"] == 0
             assert "cycle" in events and "complete" in events
 
-            # Dashboard & HTMX partials
+            # Dashboard SPA root & static assets + legacy HTMX partials
+            r_root = await client.get("/")
+            assert r_root.status_code == 200
+            for asset_path in re.findall(r'(/assets/[^"\']+)', r_root.text):
+                r_asset = await client.get(asset_path)
+                assert r_asset.status_code == 200
+
             for path in [
-                "/",
                 "/ui/partials/portfolios/1",
                 "/ui/partials/compliance?verdict=PASS",
                 "/ui/partials/approvals",

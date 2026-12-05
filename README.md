@@ -47,6 +47,8 @@ make fetch-data # Fetch & cache real ETF proxy closes via yfinance -> data/*.csv
 make run-real   # Run 50-account x 504-day simulation on real cached ETF proxies (--no-shocks)
 make verify     # Full local gate: lockfile, ruff, pytest >=85%, make run, commit & MD checks
 make bench      # Reproducible 1x (50 accts) & 10x (500 accts) benchmarks -> benchmarks/results.json
+make ui-build   # Typecheck & bundle React + TypeScript SPA -> src/apms/ui/dist
+make ui-dev     # Hot-reload React dev server (:5173) proxying API/:8000
 ```
 Or ingest any custom wide/long price file: `uv run python -m apms.simulation.runner --market-source csv --csv-path data/my_prices.csv --no-shocks`
 
@@ -60,7 +62,7 @@ Start the web dashboard & API (locally or via `docker compose --profile web up -
 uv run uvicorn apms.api.app:app --host 0.0.0.0 --port 8000
 ```
 
-Visit **`http://localhost:8000/`** for the lightweight server-rendered **Jinja2 + HTMX + Chart.js Operator Console** (zero Node.js build layer; `248.46 MB` `VmRSS` well under Render Free's `512 MB` RAM limit) or **`http://localhost:8000/docs`** for Swagger OpenAPI:
+Visit **`http://localhost:8000/`** for the minimalist **React 19 + TypeScript + Tailwind Operator Console** (statically bundled at build time via Vite; zero Node.js runtime layer, keeping `248.46 MB` `VmRSS` well under Render Free's `512 MB` RAM limit) or **`http://localhost:8000/docs`** for Swagger OpenAPI:
 
 | Endpoint | Method | Purpose |
 |---|---|---|

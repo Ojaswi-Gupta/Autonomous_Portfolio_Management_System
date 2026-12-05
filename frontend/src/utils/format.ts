@@ -49,3 +49,62 @@ export const ARCHETYPE_LABELS = [
   "AGGRESSIVE",
   "ESG_INSTITUTIONAL",
 ] as const;
+
+export const ARCHETYPE_DEFAULTS: Record<
+  (typeof ARCHETYPE_LABELS)[number],
+  {
+    maxEquity: string;
+    minCash: string;
+    maxSingle: string;
+    maxDrawdown: string;
+    maxFiDuration: string;
+    esgLabel: string;
+    hyLabel: string;
+  }
+> = {
+  CONSERVATIVE: {
+    maxEquity: "20%",
+    minCash: "10%",
+    maxSingle: "25%",
+    maxDrawdown: "8%",
+    maxFiDuration: "5.0y",
+    esgLabel: "All",
+    hyLabel: "No HY",
+  },
+  MODERATE: {
+    maxEquity: "50%",
+    minCash: "5%",
+    maxSingle: "25%",
+    maxDrawdown: "15%",
+    maxFiDuration: "6.0y",
+    esgLabel: "All",
+    hyLabel: "No HY",
+  },
+  GROWTH: {
+    maxEquity: "80%",
+    minCash: "3%",
+    maxSingle: "25%",
+    maxDrawdown: "22%",
+    maxFiDuration: "7.0y",
+    esgLabel: "All",
+    hyLabel: "HY+",
+  },
+  AGGRESSIVE: {
+    maxEquity: "90%",
+    minCash: "2%",
+    maxSingle: "30%",
+    maxDrawdown: "30%",
+    maxFiDuration: "8.0y",
+    esgLabel: "All",
+    hyLabel: "HY+",
+  },
+  ESG_INSTITUTIONAL: {
+    maxEquity: "45%",
+    minCash: "8%",
+    maxSingle: "25%",
+    maxDrawdown: "12%",
+    maxFiDuration: "5.5y",
+    esgLabel: "ESG Only",
+    hyLabel: "No HY",
+  },
+};

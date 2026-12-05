@@ -1,4 +1,4 @@
-import { Activity, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Activity, Moon, RefreshCw, ShieldCheck, Sun } from "lucide-react";
 import { formatSourceLabel } from "../utils/format";
 import { Tooltip } from "./Tooltip";
 
@@ -12,6 +12,9 @@ interface HeaderNavProps {
   readyStatus: "ready" | "degraded" | "loading";
   marketSource: string;
   pendingCount: number;
+  refreshing: boolean;
+  lastSyncedAt: string | null;
+  onRefresh: () => void;
 }
 
 export function HeaderNav({
@@ -22,6 +25,9 @@ export function HeaderNav({
   readyStatus,
   marketSource,
   pendingCount,
+  refreshing,
+  lastSyncedAt,
+  onRefresh,
 }: HeaderNavProps) {
   const tabs: { id: ActiveTab; label: string; badge?: number }[] = [
     { id: "home", label: "Home" },
@@ -101,6 +107,24 @@ export function HeaderNav({
         </nav>
 
         <div className="flex items-center gap-2">
+          <Tooltip
+            position="bottom"
+            align="right"
+            text={
+              lastSyncedAt
+                ? `Last synced ${lastSyncedAt} · Re-fetch KPIs, portfolios & HITL queue`
+                : "Re-fetch KPIs, portfolios & HITL queue from PG18"
+            }
+          >
+            <button
+              type="button"
+              onClick={onRefresh}
+              aria-label="Refresh dashboard telemetry"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            </button>
+          </Tooltip>
           <Tooltip
             position="bottom"
             align="right"

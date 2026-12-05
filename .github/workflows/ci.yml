@@ -44,6 +44,16 @@ jobs:
           enable-cache: true
           python-version: "3.12"
 
+      - name: Setup Node.js and build React SPA
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Typecheck and bundle React frontend
+        run: npm --prefix frontend ci && npm --prefix frontend run build
+
       - name: Install locked dependencies
         run: uv sync --locked --dev
 
@@ -62,4 +72,4 @@ jobs:
       - name: Validate commit governance & Markdown rules
         run: |
           uv run python scripts/check_commit_msg.py --audit-git-log
-          uv run python scripts/check_md_rules.py --mode strict-except-submission
+          uv run python scripts/check_md_rules.py --mode final

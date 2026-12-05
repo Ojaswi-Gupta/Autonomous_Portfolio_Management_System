@@ -1,4 +1,4 @@
-import { Check, Play, ShieldAlert, Sparkles, Upload, X } from "lucide-react";
+import { Check, Copy, Play, ShieldAlert, Sparkles, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, streamSimulation } from "../api/client";
 import type {
@@ -10,6 +10,7 @@ import type {
   SseCycleEvent,
 } from "../types/api";
 import { ALL_ASSETS, formatPct } from "../utils/format";
+import type { ToastTone } from "./ToastBanner";
 import { Tooltip } from "./Tooltip";
 
 function buildSampleMarketCsv(days: number = 25): string {
@@ -51,15 +52,17 @@ function buildSampleMarketCsv(days: number = 25): string {
 interface GovernanceViewProps {
   accountCodes: string[];
   onStateMutated: () => Promise<void>;
+  onNotify: (tone: ToastTone, title: string, detail?: string) => void;
 }
 
-export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewProps) {
+export function GovernanceView({ accountCodes, onStateMutated, onNotify }: GovernanceViewProps) {
   const [approvals, setApprovals] = useState<PendingApprovalItem[]>([]);
   const [demoAccount, setDemoAccount] = useState<string>(accountCodes[0] ?? "ACCT_0001");
   const [hitlBanner, setHitlBanner] = useState<string | null>(null);
   const [hitlError, setHitlError] = useState<string | null>(null);
   const [reviewerNote, setReviewerNote] = useState("");
   const [hitlBusy, setHitlBusy] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [verdictFilter, setVerdictFilter] = useState<string>("ALL");
   const [decisions, setDecisions] = useState<FleetComplianceDecisionItem[]>([]);
@@ -89,16 +92,38 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
     setDecisions(res.decisions);
   }, []);
 
-  const loadAudit = useCallback(async (acct: string) => {
-    setAuditError(null);
+  const loadAudit = useCallback(
+    async (acct: string, notifyUser: boolean = false) => {
+      setAuditError(null);
+      try {
+        const res = await api.verifyAuditChain(acct);
+        setAuditResult(res);
+        if (notifyUser) {
+          onNotify(
+            res.intact ? "success" : "error",
+            `${res.account_chain_key} audit ${res.intact ? "INTACT" : "TAMPERED"}`,
+            `${res.event_count} SHA-256 chain events verified (head ${res.head_hash?.slice(0, 12) ?? "N/A"}).`,
+          );
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Audit check failed";
+        setAuditResult(null);
+        setAuditError(msg);
+        if (notifyUser) onNotify("error", "Audit verification failed", msg);
+      }
+    },
+    [onNotify],
+  );
+
+  const handleCopy = async (key: string, value: string) => {
     try {
-      const res = await api.verifyAuditChain(acct);
-      setAuditResult(res);
-    } catch (err) {
-      setAuditResult(null);
-      setAuditError(err instanceof Error ? err.message : "Audit check failed");
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1500);
+    } catch {
+      // clipboard unavailable
     }
-  }, []);
+  };
 
   useEffect(() => {
     loadApprovals();
@@ -120,10 +145,17 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
     try {
       const created = await api.triggerDemoInterrupt(demoAccount);
       setHitlBanner(`Created HITL checkpoint ${created.thread_id} for ${created.external_code}.`);
+      onNotify(
+        "info",
+        `Demo HITL created for ${created.external_code}`,
+        `Checkpoint ${created.thread_id} paused — click Approve or Reject below.`,
+      );
       await loadApprovals();
       await onStateMutated();
     } catch (err) {
-      setHitlError(err instanceof Error ? err.message : "Failed to trigger HITL interrupt");
+      const msg = err instanceof Error ? err.message : "Failed to trigger HITL interrupt";
+      setHitlError(msg);
+      onNotify("error", "Demo interrupt failed", msg);
     } finally {
       setHitlBusy(null);
     }
@@ -136,12 +168,18 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
     try {
       const res = await api.resumeApproval(threadId, approved, "operator", reviewerNote);
       setReviewerNote("");
-      setHitlBanner(
-        `Resolved ${res.thread_id} (approved=${String(res.approved)}, status=${res.execution_status}, orders=${res.executed_order_keys.length}).`,
+      const summaryText = `Resolved ${res.thread_id} (approved=${String(res.approved)}, status=${res.execution_status}, orders=${res.executed_order_keys.length}).`;
+      setHitlBanner(summaryText);
+      onNotify(
+        res.approved ? "success" : "info",
+        res.approved ? "HITL Checkpoint Approved" : "HITL Checkpoint Rejected",
+        `${res.execution_status} · ${res.executed_order_keys.length} order(s) processed.`,
       );
       await Promise.all([loadApprovals(), loadDecisions(verdictFilter), onStateMutated()]);
     } catch (err) {
-      setHitlError(err instanceof Error ? err.message : "Failed to resume HITL checkpoint");
+      const msg = err instanceof Error ? err.message : "Failed to resume HITL checkpoint";
+      setHitlError(msg);
+      onNotify("error", "HITL resume failed", msg);
     } finally {
       setHitlBusy(null);
     }
@@ -157,8 +195,15 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
       );
       setSimSource("csv");
       setSimDays(uploaded.trading_days);
+      onNotify(
+        "success",
+        "Sample CSV dataset loaded",
+        `${uploaded.trading_days} days (${uploaded.start_date} → ${uploaded.end_date}) ready to run.`,
+      );
     } catch (err) {
-      setSimError(err instanceof Error ? err.message : "Failed to load sample CSV");
+      const msg = err instanceof Error ? err.message : "Failed to load sample CSV";
+      setSimError(msg);
+      onNotify("error", "Sample CSV load failed", msg);
     }
   };
 
@@ -175,8 +220,15 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
       );
       setSimSource("csv");
       setSimDays(Math.min(504, Math.max(21, uploaded.trading_days)));
+      onNotify(
+        "success",
+        `Uploaded ${file.name}`,
+        `${uploaded.trading_days} trading days (${uploaded.start_date} → ${uploaded.end_date}) validated.`,
+      );
     } catch (err) {
-      setSimError(err instanceof Error ? err.message : "CSV upload failed");
+      const msg = err instanceof Error ? err.message : "CSV upload failed";
+      setSimError(msg);
+      onNotify("error", "CSV upload failed", msg);
     }
   };
 
@@ -206,13 +258,23 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
           onCycle: (evt) => setCycleProgress(evt),
           onComplete: async (summary) => {
             setSimResult(summary);
+            onNotify(
+              "success",
+              `Simulation complete (${summary.total_elapsed_s}s)`,
+              `${summary.orders_settled} orders · CAGR ${formatPct(summary.mean_cagr)} · ${summary.compliance_breaches} breaches.`,
+            );
             await Promise.all([loadApprovals(), loadDecisions(verdictFilter), onStateMutated()]);
           },
-          onError: (detail) => setSimError(detail),
+          onError: (detail) => {
+            setSimError(detail);
+            onNotify("error", "Simulation stream error", detail);
+          },
         },
       );
     } catch (err) {
-      setSimError(err instanceof Error ? err.message : "Simulation stream failed");
+      const msg = err instanceof Error ? err.message : "Simulation stream failed";
+      setSimError(msg);
+      onNotify("error", "Simulation failed", msg);
     } finally {
       setSseRunning(false);
     }
@@ -294,8 +356,20 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
                       <span className="ml-2 text-[var(--text-muted)]">
                         Cycle {a.cycle_idx} · {a.order_count} orders
                       </span>
-                      <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                        {a.thread_id}
+                      <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+                        <span>{a.thread_id}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(a.thread_id, a.thread_id)}
+                          aria-label="Copy thread ID"
+                          className="rounded p-0.5 hover:text-[var(--text-primary)]"
+                        >
+                          {copiedKey === a.thread_id ? (
+                            <Check className="h-3 w-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                        </button>
                       </div>
                     </div>
                     <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">
@@ -559,7 +633,7 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
               >
                 <button
                   type="button"
-                  onClick={() => loadAudit(auditAccount)}
+                  onClick={() => loadAudit(auditAccount, true)}
                   className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs hover:text-[var(--text-primary)]"
                 >
                   Verify
@@ -579,9 +653,27 @@ export function GovernanceView({ accountCodes, onStateMutated }: GovernanceViewP
               <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
                 <div>
                   <div className="font-mono font-semibold">{auditResult.account_chain_key}</div>
-                  <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                    {auditResult.event_count} events · Head{" "}
-                    {auditResult.head_hash?.slice(0, 12) ?? "N/A"}
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] tabular-nums">
+                    <span>
+                      {auditResult.event_count} events · Head{" "}
+                      {auditResult.head_hash?.slice(0, 12) ?? "N/A"}
+                    </span>
+                    {auditResult.head_hash && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(auditResult.account_chain_key, auditResult.head_hash ?? "")
+                        }
+                        aria-label="Copy head SHA-256 hash"
+                        className="rounded p-0.5 hover:text-[var(--text-primary)]"
+                      >
+                        {copiedKey === auditResult.account_chain_key ? (
+                          <Check className="h-3 w-3 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
                 <span

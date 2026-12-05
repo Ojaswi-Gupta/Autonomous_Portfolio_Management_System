@@ -1,5 +1,14 @@
 # syntax=docker/dockerfile:1.7
 
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend ./
+RUN mkdir -p /src/apms/ui/dist && npm run build
+
+
 FROM python:3.12.13-slim-trixie AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /bin/
@@ -31,6 +40,7 @@ WORKDIR /app
 
 COPY --from=builder --chown=apms:apms /app/.venv /app/.venv
 COPY --from=builder --chown=apms:apms /app/src /app/src
+COPY --from=frontend-builder --chown=apms:apms /src/apms/ui/dist /app/src/apms/ui/dist
 COPY --from=builder --chown=apms:apms /app/alembic.ini /app/alembic.ini
 COPY --from=builder --chown=apms:apms /app/migrations /app/migrations
 COPY --chown=apms:apms data ./data

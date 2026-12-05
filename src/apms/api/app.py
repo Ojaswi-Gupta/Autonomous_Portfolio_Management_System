@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Response
+from fastapi.staticfiles import StaticFiles
 
 from apms import __version__
 from apms.agents import build_portfolio_graph
@@ -76,6 +78,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(approvals_router)
     application.include_router(audit_router)
     application.include_router(ui_router)
+
+    spa_assets = Path(__file__).resolve().parent.parent / "ui" / "dist" / "assets"
+    if spa_assets.is_dir():
+        application.mount("/assets", StaticFiles(directory=str(spa_assets)), name="spa-assets")
 
     @application.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> Response:
